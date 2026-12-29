@@ -1,6 +1,7 @@
 /**
  * Register the SSR host before application evaluation, without preloading remotes.
  */
+import { isGraphBundled } from '../utils/bundling';
 import { version as viteVersion } from 'vite';
 import { findModuleImportSources } from '../utils/htmlEntryUtils';
 import { insertWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
@@ -125,7 +126,7 @@ export default function pluginSsrRuntimeInit(
           };
         }
         if (
-          !(command === 'build' && this.getModuleInfo(id)?.isEntry) &&
+          !(isGraphBundled(this, command) && this.getModuleInfo(id)?.isEntry) &&
           !findModuleImportSources(code).includes('@module-federation/runtime')
         )
           return;

@@ -5,6 +5,7 @@
  * This plugin waits until all modules are built, then exposes them together.
  */
 import type { Rollup } from 'vite';
+import { bundledOnly } from '../utils/bundling';
 import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
@@ -289,7 +290,7 @@ export default function (
     {
       enforce: 'pre',
       name: 'parseStart',
-      apply: 'build',
+      ...bundledOnly,
       configResolved(config) {
         root = config.root;
         exposesAreEntries = !isTanStackStart(config);
@@ -355,7 +356,7 @@ export default function (
     {
       enforce: 'post',
       name: 'parseEnd',
-      apply: 'build',
+      ...bundledOnly,
       moduleParsed(module) {
         clearSettleTimeout(controller);
         const id = module.id;

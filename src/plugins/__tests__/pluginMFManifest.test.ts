@@ -247,6 +247,7 @@ async function runGenerateBundleWithManifest(
     {
       root: '/',
       base,
+      command,
       build: {},
       server: { origin: 'http://localhost' },
     } as unknown as ResolvedConfig
@@ -710,8 +711,6 @@ describe('pluginMFManifest', () => {
       path: '/__mf_ssr__/',
       type: 'module',
     });
-    expect(manifest.shared[0].assets.js.sync).toEqual(['remoteEntry.js']);
-    expect(manifest.exposes[0].assets.js.sync).toEqual(['remoteEntry.js']);
   });
 
   it('serves the stable hash-pattern entry and configured dependency entry in dev', async () => {
@@ -755,6 +754,7 @@ describe('pluginMFManifest', () => {
       {
         root: '/',
         base: '/',
+        command: 'serve',
         build: {},
         server: { origin: 'http://localhost' },
       } as unknown as ResolvedConfig
@@ -764,6 +764,7 @@ describe('pluginMFManifest', () => {
       {} as MinimalPluginContextWithoutEnvironment,
       {
         base: '/',
+        command: 'serve',
       } as unknown as ResolvedConfig
     );
     callHook(

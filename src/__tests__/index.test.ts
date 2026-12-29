@@ -2464,7 +2464,7 @@ describe('vite:module-federation-early-init', () => {
     }
   );
 
-  it('only scans natively in dev', () => {
+  it('only scans natively in unbundled dev', () => {
     const plugins = federation({
       name: 'host',
       shared: ['react'],
@@ -2472,7 +2472,12 @@ describe('vite:module-federation-early-init', () => {
     }) as Plugin[];
     const scan = plugins.find((p) => p.name === 'vite:module-federation-native-entry-scan');
 
-    expect(scan?.apply).toBe('serve');
+    const applies = (config: UserConfig, command: 'serve' | 'build') =>
+      (scan?.apply as Function)(config, { command, mode: 'test' });
+
+    expect(applies({}, 'serve')).toBe(true);
+    expect(applies({}, 'build')).toBe(false);
+    expect(applies({ experimental: { bundledDev: true } }, 'serve')).toBe(false);
   });
 
   it('does not scan natively unless rolldownNativeScan is set', () => {
@@ -4132,39 +4137,28 @@ describe('vite:module-federation-early-init', () => {
   });
 
   it('disables Rolldown lazy compilation under experimental.bundledDev in serve', () => {
-    const plugin = getModuleFederationVitePluginWithOptions({});
-    const run = (config: any, command: 'serve' | 'build') =>
-      runConfig(
-        plugin,
-        { meta: { viteVersion: '8.0.0', rolldownVersion: '1.2.9' } } as ConfigPluginContext,
-        config,
-        {
-          command,
-          mode: 'test',
-        }
-      );
-    const base = () => ({ root: process.cwd(), resolve: { alias: [] }, build: {} });
+    const plugin = (federation({ name: 'host' }) as Plugin[]).find(
+      ({ name }) => name === 'module-federation-bundled-dev-eager'
+    )!;
+    const run = (config: any) => {
+      runConfig(plugin, {} as ConfigPluginContext, config, { command: 'serve', mode: 'test' });
+      return config.build.rolldownOptions.experimental.devMode;
+    };
+    const applies = (config: any, command: 'serve' | 'build') =>
+      (plugin.apply as Function)(config, { command, mode: 'test' });
 
-    const bundledDev: any = { ...base(), experimental: { bundledDev: true } };
-    run(bundledDev, 'serve');
-    expect(bundledDev.build.rolldownOptions.experimental.devMode).toEqual({ lazy: false });
+    expect(run({})).toEqual({ lazy: false });
 
     // An explicit user choice wins.
-    const userLazy: any = {
-      ...base(),
-      experimental: { bundledDev: true },
+    const userDevMode = {
       build: { rolldownOptions: { experimental: { devMode: { lazy: true } } } },
     };
-    run(userLazy, 'serve');
-    expect(userLazy.build.rolldownOptions.experimental.devMode).toEqual({ lazy: true });
+    expect(run(userDevMode)).toEqual({ lazy: true });
 
-    const unbundled: any = base();
-    run(unbundled, 'serve');
-    expect(unbundled.build.rolldownOptions?.experimental?.devMode).toBeUndefined();
-
-    const build: any = { ...base(), experimental: { bundledDev: true } };
-    run(build, 'build');
-    expect(build.build.rolldownOptions?.experimental?.devMode).toBeUndefined();
+    const bundledDev = { experimental: { bundledDev: true } };
+    expect(applies(bundledDev, 'serve')).toBe(true);
+    expect(applies(bundledDev, 'build')).toBe(false);
+    expect(applies({}, 'serve')).toBe(false);
   });
 
   it('warns once when disabled capabilities are configured for use', () => {

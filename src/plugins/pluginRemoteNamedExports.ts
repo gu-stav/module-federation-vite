@@ -1,3 +1,4 @@
+import { isGraphBundled } from '../utils/bundling';
 /**
  * Transforms consumer-side imports of remote modules so that named exports
  * are accessible even when the bundler does not support syntheticNamedExports
@@ -719,17 +720,18 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           if (remoteImport.kind === 'dynamic') markDynamicRemote(remoteImport.source, options);
         }
         // Server and dev wrappers have recovery and HMR paths of their own.
-        const isBuild = viteConfig?.command === 'build';
-        const isBrowserBuild = isBuild && !isServerBuildContext(this, viteConfig);
+        const command = viteConfig?.command ?? 'serve';
+        const isBrowserBundle =
+          isGraphBundled(this, command) && !isServerBuildContext(this, viteConfig);
         const { build } = this.environment?.config ?? viteConfig ?? {};
 
         return applyRewrites(
           code,
           imports,
           id,
-          !isBuild || Boolean(build?.sourcemap),
+          command === 'serve' || Boolean(build?.sourcemap),
           usesReactRefresh,
-          isBrowserBuild ? (source) => getRemoteImportCode(source, options) : undefined
+          isBrowserBundle ? (source) => getRemoteImportCode(source, options) : undefined
         );
       },
     },

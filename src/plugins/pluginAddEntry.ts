@@ -6,6 +6,12 @@
  * (`hostInitInjectLocation`).
  */
 import { isDevFileRequest, stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization';
+import {
+  BUNDLED_DEV_CLIENT,
+  isClientBundled,
+  isGraphBundled,
+  unbundledDevOnly,
+} from '../utils/bundling';
 import * as fs from 'fs';
 import * as path from 'node:path';
 import { isCSSRequest, type Environment, type Rolldown, type Rollup, type UserConfig } from 'vite';
@@ -42,7 +48,6 @@ import {
   getNormalizeShareItem,
   hasRemotes,
   hasShared,
-  isRemoteContainer,
   isRemoteOnlyContainer,
 } from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency } from '../utils/packageUtils';
@@ -82,7 +87,6 @@ import type {
   ViteConfig,
   VitePlugin,
 } from '../utils/viteTypes';
-import type { MfCommand } from '../utils/ssrCapabilities';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
 type HostInitEntryOptions = {
@@ -424,36 +428,6 @@ function patchHashEntryFileNames(config: UserConfig, entryName: string, fileName
   );
 }
 
-const ROLLDOWN_RUNTIME_GLOBAL = '__rolldown_runtime__';
-
-/**
- * Rolldown's dev runtime lives on `globalThis.__rolldown_runtime__`, and its
- * module registry is keyed by cwd-relative ids (`src/App.jsx`). A bundledDev
- * remote loaded into a bundledDev host would share the host's runtime, so the
- * remote's modules, hot contexts and HMR factories would collide with the
- * host's. Give each remote its own same-length global (sourcemaps stay valid)
- * in every chunk and HMR patch it serves.
- */
-function renameBundledDevRuntime(
-  req: { url?: string },
-  res: { end: (...args: any[]) => unknown },
-  remoteName: string
-) {
-  if (!req.url || !/\.m?js$/.test(stripQueryAndHash(req.url))) return;
-  const hash = sha256(remoteName);
-  const runtimeGlobal = `__mf_rt_${hash.slice(0, ROLLDOWN_RUNTIME_GLOBAL.length - 10)}__`;
-  const end = res.end;
-  res.end = function (this: unknown, chunk?: unknown, ...args: unknown[]) {
-    if (typeof chunk === 'string' || chunk instanceof Uint8Array) {
-      const code = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
-      if (code.includes(ROLLDOWN_RUNTIME_GLOBAL)) {
-        chunk = code.replace(/\b__rolldown_runtime__\b/g, runtimeGlobal);
-      }
-    }
-    return end.call(this, chunk, ...args);
-  };
-}
-
 const addEntry = ({
   entryName,
   entryPath,
@@ -473,7 +447,7 @@ const addEntry = ({
   let devEntryPath = '';
   let entryFiles: string[] = [];
   let htmlFilePath: string | undefined;
-  let _command: MfCommand;
+  let isBundled = true;
   let emitFileId: string;
   let pendingSharesEmitId: string | undefined;
   let viteConfig: ViteConfig;
@@ -489,16 +463,6 @@ const addEntry = ({
   const virtualEntryCode = new Map<string, string>();
   const ignoredHtmlScriptSources = new Set<string>();
   let bootstrapDir = '';
-  // Vite bundledDev remote: remoteEntry is a bundle input whose generated
-  // code is served at the configured filename once the first bundle exists.
-  let isBundledDevRemote = false;
-  let bundledDevRemoteEntryCode: Promise<string | undefined> | undefined;
-  let resolveBundledDevRemoteEntryCode: ((code: string | undefined) => void) | undefined;
-
-  function isBuildCommand() {
-    return _command === 'build' || viteConfig?.command === 'build';
-  }
-
   // One plugin instance can serve several environments, and `viteConfig` is then
   // the last one resolved: ask the hook's own environment whether it builds for a server.
   const isSsrBuild = (ctx: HookContext) => isServerBuildContext(ctx, viteConfig);
@@ -508,7 +472,7 @@ const addEntry = ({
   }
 
   function skipSvelteKitSsrBuild(ctx: HookContext) {
-    return isBuildCommand() && isSsrBuild(ctx) && hasPackageDependency('@sveltejs/kit');
+    return isBundled && isSsrBuild(ctx) && hasPackageDependency('@sveltejs/kit');
   }
 
   function isSvelteKitServerModule(id: string) {
@@ -698,7 +662,6 @@ const __mfCurrentScript = document.currentScript;
     options?: {
       skipRemotePreload?: boolean;
       pendingSharesSrc?: string;
-      isBundled?: boolean;
       isSsr?: boolean;
     }
   ) {
@@ -718,10 +681,7 @@ const __mfCurrentScript = document.currentScript;
     // module URL is already browser-resolvable through Vite's dev server, but
     // it is not resolvable relative to this in-memory proxy module. Preserve it
     // for the browser instead of asking Vite to resolve it a second time.
-    // Under Vite bundledDev the bundler resolves it (e.g. a nested html proxy
-    // from a second federation instance) and there is no runtime /@id/ URL.
-    const isEncodedVirtualEntry =
-      !options?.isBundled && entrySrc.startsWith(VITE_ENCODED_NULL_BYTE_PREFIX);
+    const isEncodedVirtualEntry = !isBundled && entrySrc.startsWith(VITE_ENCODED_NULL_BYTE_PREFIX);
     const entryImportDeclaration = isEncodedVirtualEntry
       ? `const __mfEntryUrl = ${JSON.stringify(entrySrc)};
 `
@@ -805,7 +765,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
     // plugin can rewrite the request, and a providing host must not evaluate remotes yet (see below).
     const manifestPrefetchUrls =
       shouldPreloadRemotes &&
-      isBuildCommand() &&
+      isBundled &&
       !isSsr &&
       !normalizedOptions.experiments.provideExternalRuntime &&
       !filterRuntimePluginsForTarget(
@@ -855,7 +815,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       : '';
 
     const sharedPreloadSources =
-      _command === 'serve' && waitsForInit && isRemoteOnlyContainer(normalizedOptions)
+      !isBundled && waitsForInit && isRemoteOnlyContainer(normalizedOptions)
         ? Array.from(getUsedShares(federationOptions))
             .filter((pkg) => !pkg.endsWith('/'))
             .filter((pkg) => {
@@ -872,18 +832,10 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             })
             .map((pkg) => getLoadShareModulePath(pkg, federationOptions))
         : [];
-    // Under Vite bundledDev there are no /@id/ URLs: the bundler must see the imports.
     const sharedPreloadBlock =
       sharedPreloadSources.length === 0
         ? ''
-        : options?.isBundled
-          ? `
-  await Promise.all([${sharedPreloadSources
-    .map((src) => `[${JSON.stringify(src)}, import(${JSON.stringify(src)})]`)
-    .join(
-      ', '
-    )}].map(([src, load]) => load.catch((err) => console.warn("[module-federation] shared preload failed:", src, err))));`
-          : `
+        : `
   const __mfSharedPreloadUrls = ${JSON.stringify(sharedPreloadSources.map((src) => viteConfig.base + toViteEncodedId(src).slice(1)))};
   await Promise.all(__mfSharedPreloadUrls.map((src) => import(/* @vite-ignore */ src).catch((err) => console.warn("[module-federation] shared preload failed:", src, err))));`;
     const remoteCachePrefix = getRuntimeRemoteCachePrefix(federationOptions);
@@ -948,7 +900,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
     // Still-unseeded share wrappers are evaluated after the remote preloads and before the pendingShareLoads
     // barrier, from a virtual module of their own so hostInit stays free of wrapper references.
     const pendingSharesBlock =
-      needsPendingShares && isBuildCommand()
+      needsPendingShares && isBundled
         ? `
   const __mfPendingShares = await ${importExpression(options?.pendingSharesSrc ?? getPendingSharesPath(federationOptions))}.catch(() => undefined);
   if (__mfPendingShares && typeof __mfPendingShares.preloadPendingShares === "function") await __mfPendingShares.preloadPendingShares();`
@@ -1085,12 +1037,10 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   return [
     {
       name: 'add-entry',
-      apply: 'serve',
-      config(_config, { command }) {
-        _command = command;
-      },
+      ...unbundledDevOnly,
       configResolved(config) {
         viteConfig = config;
+        isBundled = isClientBundled(config, config.command);
         const resolvedEntryPath = getEntryPath();
         if (resolvedEntryPath.startsWith('virtual:mf')) {
           // The HTML proxy bypasses Vite's import analysis. Match the resolved
@@ -1112,16 +1062,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           devEntryPath = config.base + relativePath.replace(/^\//, '');
         }
         skipTransformIds = new Set(skipTransformFor.map(resolveProjectId));
-        isBundledDevRemote =
-          config.command === 'serve' &&
-          entryName === 'remoteEntry' &&
-          isRemoteContainer(federationOptions) &&
-          config.environments?.client?.isBundled === true;
-        if (isBundledDevRemote) {
-          bundledDevRemoteEntryCode = new Promise((resolve) => {
-            resolveBundledDevRemoteEntryCode = resolve;
-          });
-        }
       },
       configureServer(server) {
         devServer = server;
@@ -1147,29 +1087,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           if (devFileName !== fileName && isDevFileRequest(req.url, viteConfig.base, devFileName)) {
             req.url = req.url.replace(devFileName, fileName);
           }
-          if (isBundledDevRemote) {
-            renameBundledDevRuntime(req, res, federationOptions.name);
-          }
           if (isDevFileRequest(req.url, viteConfig.base, fileName)) {
-            if (isBundledDevRemote) {
-              // The facade imports the generated chunk, which Vite serves from
-              // memory only once the initial bundle is stored.
-              const bundledDev = (
-                server.environments?.client as
-                  | { bundledDev?: { waitForInitialBuildFinish?(): Promise<void> } }
-                  | undefined
-              )?.bundledDev;
-              void Promise.all([
-                bundledDevRemoteEntryCode,
-                bundledDev?.waitForInitialBuildFinish?.(),
-              ]).then(([code]) => {
-                if (code === undefined) return next();
-                res.setHeader('Content-Type', 'text/javascript');
-                res.setHeader('Cache-Control', 'no-cache');
-                res.end(code);
-              }, next);
-              return;
-            }
             req.url = devEntryPath;
             req.headers['sec-fetch-dest'] = 'script';
             // Vite only serves modules to GET; Node still omits the body for HEAD.
@@ -1185,7 +1103,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // would mistakenly rewrite those proxied inline scripts too (#571).
         order: 'pre',
         handler(c) {
-          const shouldWrapEntryHtml = _command === 'serve' && inject === 'entry' && waitsForInit;
+          const shouldWrapEntryHtml = inject === 'entry' && waitsForInit;
           if (!injectHtml() && !shouldWrapEntryHtml) return;
           clientInjected = true;
           // Normalize all paths to root-relative (without base) before storing
@@ -1231,9 +1149,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       load(id) {
         const proxy = parseDevHtmlProxy(id);
         if (proxy?.init !== getDevInitSrc()) return;
-        const source = getBootstrapSource(proxy.init, proxy.entry, false, {
-          isBundled: this.environment?.config?.isBundled === true,
-        });
+        const source = getBootstrapSource(proxy.init, proxy.entry);
         return warmupDevEntryGraph(proxy.entry).then(() => source);
       },
       transform(code, id) {
@@ -1268,6 +1184,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       },
       configResolved(config) {
         viteConfig = config;
+        isBundled = isClientBundled(config, config.command);
+        ignoredHtmlScriptSources.add(config.base + BUNDLED_DEV_CLIENT);
         skipTransformIds = new Set(skipTransformFor.map(resolveProjectId));
 
         // configResolved has no environment context, so combine every client environment's input.
@@ -1321,21 +1239,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           addHtmlScriptEntries(htmlFilePath);
         }
       },
-      options(inputOptions) {
-        if (!isBundledDevRemote || !isClientEnvironment(this)) return;
-        const input = inputOptions.input;
-        if (typeof input === 'object' && input !== null && !Array.isArray(input)) {
-          return { ...inputOptions, input: { ...input, [entryName]: getEntryPath() } };
-        }
-        return {
-          ...inputOptions,
-          input: [...(input === undefined ? [] : [input].flat()), getEntryPath()],
-        };
-      },
-      buildEnd(error) {
-        // A failed bundle has no remoteEntry; let the request fall through.
-        if (error && isBundledDevRemote) resolveBundledDevRemoteEntryCode?.(undefined);
-      },
       async buildStart() {
         // Inputs aliased by another plugin (TanStack Start's
         // `virtual:tanstack-start-client-entry`) never match the resolved ids
@@ -1347,16 +1250,12 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             const resolved = await this.resolve(entry, undefined, { skipSelf: true }).catch(
               () => null
             );
-            if (
-              resolved &&
-              !resolved.external &&
-              (_command === 'serve' || !resolved.id.startsWith('\0'))
-            ) {
+            if (resolved && !resolved.external && (!isBundled || !resolved.id.startsWith('\0'))) {
               addEntryFile(resolveProjectId(resolved.id));
             }
           }
         }
-        if (_command === 'serve') return;
+        if (!isGraphBundled(this, viteConfig.command)) return;
         if (
           entryName === 'hostInit' &&
           !hasRemotes(federationOptions) &&
@@ -1373,15 +1272,18 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         if (environmentName === 'ssr') return;
         // The dedicated SSR remote entry build holds only the published SSR graph.
         if (isDedicatedSsrEnvironment(this, federationOptions)) return;
-        const hasHash = fileName?.includes?.('[hash');
+        const emittedFileName =
+          viteConfig.command === 'serve' && fileName
+            ? resolveHashPlaceholderFileName(fileName)
+            : fileName;
         const emitFileOptions: Rollup.EmittedChunk = {
           name: entryName,
           type: 'chunk',
           id: getEntryPath(),
           preserveSignature: 'strict',
         };
-        if (!hasHash) {
-          emitFileOptions.fileName = fileName;
+        if (!emittedFileName?.includes('[hash')) {
+          emitFileOptions.fileName = emittedFileName;
         }
         emitFileId = this.emitFile(emitFileOptions);
         if (needsPendingShares) {
@@ -1398,28 +1300,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         }
       },
       generateBundle(_options, bundle) {
-        if (isBundledDevRemote && _command === 'serve') {
-          const remoteEntryChunk = Object.values(bundle).find(
-            (output) =>
-              output.type === 'chunk' && output.isEntry && output.facadeModuleId === getEntryPath()
-          );
-          if (remoteEntryChunk?.type === 'chunk') {
-            // Vite >= 8.3 defines the dev runtime in its HTML-injected client
-            // instead of a chunk; a host page never loads the remote's HTML.
-            const definesRuntime = Object.values(bundle).some(
-              (output) => output.type === 'chunk' && output.code.includes('new ViteDevRuntime(')
-            );
-            const runtimeImport = definesRuntime
-              ? ''
-              : `import ${JSON.stringify(`${viteConfig.base}bundledDevClient.mjs`)};\n`;
-            const code = `${runtimeImport}export { ${remoteEntryChunk.exports.join(', ')} } from ${JSON.stringify(
-              `./${remoteEntryChunk.fileName}`
-            )};\n`;
-            bundledDevRemoteEntryCode = Promise.resolve(code);
-            resolveBundledDevRemoteEntryCode?.(code);
-          }
-          return;
-        }
         if (skipSvelteKitSsrBuild(this)) return;
         const isSsr = isSsrBuild(this);
         // Build options are per environment too: React Router enables `build.manifest`
@@ -1521,13 +1401,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         const hasHtmlEntry = Object.keys(bundle).some(
           (name) => name.endsWith('.html') && this.getModuleInfo?.(resolveProjectId(name)) !== null
         );
-        if (
-          preloads &&
-          isBuildCommand() &&
-          injectEntry() &&
-          !hasHtmlEntry &&
-          _options.format === 'es'
-        ) {
+        if (preloads && isBundled && injectEntry() && !hasHtmlEntry && _options.format === 'es') {
           const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
           const stableNamesByFile = readStableNamesByFile(this, bundle);
           for (const app of chunks) {
@@ -1607,9 +1481,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // prefix (e.g. "/app/static/js/hostInit.js" with base="/app/"),
         // but rebaseImport works against the output directory structure
         // (e.g. "static/js/"), which is relative to the build root.
-        const basePrefix = viteConfig.base?.replace(/\/$/, '') ?? '';
-        const stripBase = (p: string) =>
-          basePrefix && p.startsWith(basePrefix + '/') ? p.slice(basePrefix.length) : p;
 
         if (!injectHtml()) {
           for (const fileName of htmlFileNames) {
@@ -1723,7 +1594,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       },
       closeBundle() {
         if (
-          _command === 'serve' ||
+          viteConfig.command === 'serve' ||
           !hasPackageDependency('@sveltejs/kit') ||
           skipSvelteKitSsrBuild(this)
         ) {
@@ -1751,7 +1622,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // module into a shared chunk and leave a re-export facade behind as
         // `remoteEntry.js`: one extra request on a remote's critical path
         // (#1292). Only hostInit still injects.
-        if (viteConfig?.command === 'build' && !waitsForInit) return;
+        if (isBundled && !waitsForInit) return;
         if (isSvelteKitServerModule(id)) return;
         // The re-imported entry is reached only through a dynamic import, so a
         // package `sideEffects: false` would tree-shake its body (#1414).
@@ -1803,7 +1674,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         }
 
         const isNuxtMountEntry =
-          _command === 'serve' &&
+          !isBundled &&
           inject === 'entry' &&
           waitsForInit &&
           !clientInjected &&
@@ -1845,7 +1716,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         const isNuxtEntryAsyncModule =
           /(?:^|\/)nuxt\/dist\/app\/entry\.async\.js(?:\?|$)/.test(id) && code.includes('entry();');
         const isNuxtClientEntryFallback =
-          _command === 'serve' &&
+          !isBundled &&
           inject === 'entry' &&
           (!htmlFilePath || !fs.existsSync(htmlFilePath)) &&
           !clientInjected &&
@@ -1857,7 +1728,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // Nuxt dev loads entry.async.js as the HTML module script; wrapping it in
         // the async host-init bootstrap sets clientInjected before entry.js is
         // processed, so the mount-time init injection never runs and Vue stays inert.
-        const skipNuxtDevEntryAsyncInject = _command === 'serve' && isNuxtEntryAsyncModule;
+        const skipNuxtDevEntryAsyncInject = !isBundled && isNuxtEntryAsyncModule;
 
         const shouldInject =
           !skipNuxtDevEntryAsyncInject &&
@@ -1866,7 +1737,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           (injectedTransformIds.has(projectId) ||
             (injectEntry() && entryFiles.some((file) => projectId === file)) ||
             // Fallback for SSR frameworks (e.g. Nuxt) that bypass transformIndexHtml.
-            (_command === 'serve' &&
+            (!isBundled &&
               inject === 'html' &&
               !isVinext &&
               !clientInjected &&
@@ -1920,8 +1791,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             entrySrc = toViteEncodedId(entrySrc.slice(1));
           }
           const bootstrap = getBootstrapSource(getEntryPath(), entrySrc, false, {
-            skipRemotePreload: _command === 'serve' && isNuxtEntryAsyncModule,
-            isBundled: _command === 'serve' && this.environment?.config?.isBundled === true,
+            skipRemotePreload: !isBundled && isNuxtEntryAsyncModule,
           });
           return mapCodeToCodeWithSourcemap(bootstrap);
         }

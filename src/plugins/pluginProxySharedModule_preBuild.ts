@@ -9,6 +9,7 @@
  * - `proxyPreBuildShared:resolve-shared-loadShare` resolves an import of a share to its wrapper.
  * - `proxyPreBuildShared:resolve-prebuild` resolves the local copy that a wrapper falls back to.
  */
+import { bundledOnly, isClientBundled, isGraphBundled } from '../utils/bundling';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs';
 import type { Dirent } from 'fs';
 import { isBuiltin } from 'module';
@@ -102,7 +103,7 @@ import {
   stripTreeShakingGraphQuery,
 } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
-import { getClientEnvironment, getTargetEnvironment } from '../virtualModules/targetEnvironment';
+import { getTargetEnvironment } from '../virtualModules/targetEnvironment';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { DevServer, HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { ParseCompletion } from './pluginModuleParseEnd';
@@ -612,7 +613,8 @@ export function proxySharedModule(options: {
   // Vite 5 has no environment object; its instances share the resolved config.
   const getBuildImportAnalysis = (environment?: Environment) =>
     getImportAnalysis(environment ?? _config ?? options);
-  let _command: MfCommand = 'serve';
+  let command: MfCommand = 'serve';
+  let isBundled = false;
   // Shares the map held when a parse timeout forced it out early (#1610).
   let sharesInForcedMap: Set<string> | undefined;
   let useDirectReactImport = false;
@@ -643,12 +645,7 @@ export function proxySharedModule(options: {
   }));
   const materializeLoadShare = (shareSource: string, key: string) => {
     materializedLoadShareSources.add(shareSource);
-    writeLoadShareModule(
-      shareSource,
-      shared[key],
-      federationOptions,
-      getClientEnvironment(_command)
-    );
+    writeLoadShareModule(shareSource, shared[key], federationOptions, { isBundled });
     if (shared[key].shareConfig.import !== false) {
       writePreBuildLibPath(shareSource, shared[key], federationOptions);
     }
@@ -701,11 +698,11 @@ export function proxySharedModule(options: {
   };
 
   const emitTreeShakingProvider = (
-    context: Pick<Rollup.PluginContext, 'emitFile'>,
+    context: Pick<Rollup.PluginContext, 'emitFile'> & HookContext,
     pkg: string,
     shareItem: ShareItem
   ) => {
-    if (_command !== 'build' || emittedTreeShakingProviders.has(pkg)) return;
+    if (!isGraphBundled(context, command) || emittedTreeShakingProviders.has(pkg)) return;
     if (!hasTreeShakingSharedProvider(pkg, shareItem, federationOptions)) return;
 
     const fileName = getTreeShakingProviderFileName(pkg, shareItem);
@@ -800,10 +797,12 @@ export function proxySharedModule(options: {
     {
       name: 'proxyPreBuildShared',
       enforce: 'post',
-      config(config, { command }) {
+      config(config, env) {
+        command = env.command;
+        isBundled = isClientBundled(config, command);
         const root = config.root || process.cwd();
         setPackageDetectionCwd(root);
-        setTreeShakingBuildMode(command === 'build', federationOptions);
+        setTreeShakingBuildMode(isBundled, federationOptions);
         resetTreeShakingExports(federationOptions);
         emittedTreeShakingProviders.clear();
         sharedSourceResolver.clear();
@@ -813,15 +812,14 @@ export function proxySharedModule(options: {
         workspacePackageNameCache.clear();
         const isVinext = hasPackageDependency('vinext');
         const isAstro = hasPackageDependency('astro');
-        _command = command;
         useDirectReactImport = isVinext || isAstro;
-        if (command === 'serve') {
+        if (!isBundled) {
           excludeSharedSubDependencies(shared);
         }
       },
       configResolved(config) {
         _config = config;
-        if (_command === 'build' && isRemoteContainer(federationOptions)) {
+        if (isBundled && isRemoteContainer(federationOptions)) {
           let observers = sharedImportObservers.get(config);
           if (!observers) sharedImportObservers.set(config, (observers = new Set()));
           observers.add(observeSharedImport);
@@ -834,7 +832,6 @@ export function proxySharedModule(options: {
         // is now prevented by adding prebuild IDs to optimizeDeps.include
         // in the config hook (pluginConfiguredShares), so Vite
         // pre-bundles them upfront without triggering re-optimization.
-        const environment = getClientEnvironment(_command);
         Object.keys(shared).forEach((key) => {
           if (key.endsWith('/') || getSharedRequest(key, shared[key]).endsWith('/')) return;
           const runtimeKey = getSharedRuntimeKey(key, shared[key]);
@@ -842,7 +839,7 @@ export function proxySharedModule(options: {
             addConfiguredShare(runtimeKey, federationOptions);
             return;
           }
-          writeLoadShareModule(runtimeKey, shared[key], federationOptions, environment);
+          writeLoadShareModule(runtimeKey, shared[key], federationOptions, { isBundled });
           // Skip prebuild for shared deps with import: false — the host must
           // provide them, so no local fallback source is needed.
           if (shared[key].shareConfig.import !== false) {
@@ -851,7 +848,7 @@ export function proxySharedModule(options: {
           addConfiguredShare(runtimeKey, federationOptions);
         });
         writeLocalSharedImportMap(federationOptions);
-        refreshHostAutoInit(federationOptions, environment);
+        refreshHostAutoInit(federationOptions, { isBundled });
       },
       watchChange() {
         sharedSourceResolver.clear();
@@ -859,26 +856,26 @@ export function proxySharedModule(options: {
       buildStart() {
         sharedSourceResolver.clear();
         patchRolldownResolveOptionKeys(this);
-        if (_command !== 'build') return;
+        if (!isGraphBundled(this, command)) return;
         if (hasAnalyzableShares) getBuildImportAnalysis(this.environment).clear();
         resetTreeShakingExports(federationOptions);
         emittedTreeShakingProviders.clear();
         refreshTreeShakingForEnvironment(this);
       },
       buildEnd() {
-        if (_command === 'build' && hasAnalyzableShares) {
+        if (isGraphBundled(this, command) && hasAnalyzableShares) {
           getBuildImportAnalysis(this.environment).clear();
         }
       },
       shouldTransformCachedModule() {
         // Watch builds must revisit cached importers after the per-build usage
         // map is reset, otherwise only changed files contribute usedExports.
-        return _command === 'build' && hasAnalyzableShares;
+        return isBundled && hasAnalyzableShares;
       },
       transform: {
         filter: hasAnalyzableShares ? undefined : { id: { exclude: /.*/ } },
         async handler(code, id, transformOptions) {
-          if (_command !== 'build' || !hasAnalyzableShares) {
+          if (!isGraphBundled(this, command) || !hasAnalyzableShares) {
             return;
           }
           await collectTreeShakingImports(
@@ -901,7 +898,8 @@ export function proxySharedModule(options: {
     {
       name: 'proxyPreBuildShared:tree-shaking-graph',
       enforce: 'pre',
-      apply: (_, { command }) => command === 'build' && hasTreeShakingShares,
+      ...bundledOnly,
+      apply: (config, env) => hasTreeShakingShares && bundledOnly.apply(config, env),
       async resolveId(source, importer, resolveOptions) {
         if (isSharedEntryLookup(source, importer, resolveOptions)) return;
         const sourceToken = getTreeShakingGraphToken(source);
@@ -1113,7 +1111,7 @@ export function proxySharedModule(options: {
         async handler(source, importer) {
           // Vite serves a file path as is. Resolving the share by name from the dependency
           // that installs it gets the pre-bundled copy instead (#1524).
-          if (_command === 'serve' && path.isAbsolute(source)) {
+          if (!isGraphBundled(this, command) && path.isAbsolute(source)) {
             // Vite ids use forward slashes; concrete sources are native paths on Windows.
             const usedShares = getUsedShares(federationOptions);
             if (concreteShareSourcesSize !== usedShares.size) {
@@ -1142,7 +1140,7 @@ export function proxySharedModule(options: {
             getPreBuildShareItem(pkgName, federationOptions)
           );
 
-          if (_command === 'build') {
+          if (isGraphBundled(this, command)) {
             return this.resolve(importSource, importer, { skipSelf: true });
           }
 

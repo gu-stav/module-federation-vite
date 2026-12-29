@@ -4,6 +4,7 @@
  * Vite's preload helper adds the base path of the page to a file name. For a remote, that is the
  * page of the host.
  */
+import { bundledOnly } from '../utils/bundling';
 import * as path from 'node:path';
 import { normalizePathForImport } from '../utils/buildPaths';
 import {
@@ -44,7 +45,7 @@ export default function pluginFixPreload(options: NormalizedModuleFederationOpti
     {
       name: 'module-federation-fix-preload',
       enforce: 'post',
-      apply: 'build',
+      ...bundledOnly,
       config() {
         // Build-only plugin, so the serve-time default (disable when unset) never applies.
         disablePreload = resolveDisableAssetsAnalyze(options.manifest, false);

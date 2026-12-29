@@ -5,6 +5,7 @@
  * The host can then load these remotes before the app runs, and dev knows the shares before the
  * first request. In a build, the module graph adds the remotes that the file scan cannot see.
  */
+import { isClientBundled } from '../utils/bundling';
 import { readFileSync } from 'fs';
 import * as path from 'node:path';
 import type { AliasOptions, UserConfig } from 'vite';
@@ -246,7 +247,7 @@ export default function pluginEntryScan(
   return {
     name: 'module-federation-entry-scan',
     enforce: 'pre',
-    config(config, { command: _command, mode }) {
+    config(config, { command, mode }) {
       if (config.build?.ssr || !(hasShared(options) || hasRemotes(options))) return;
 
       const root = selectProject(config, mode);
@@ -257,7 +258,7 @@ export default function pluginEntryScan(
       // for only the remotes imported synchronously by that graph.
       // Build waits for buildStart: generated sources (e.g. TanStack Router's
       // routeTree.gen.ts, written in configResolved) may not exist yet.
-      if (_command === 'serve') {
+      if (!isClientBundled(config, command)) {
         // Vite 5-7 compatibility: the native scan needs Vite 8. Once it is the only dev scan,
         // remove this conditional and its JavaScript branch.
         hasClientJsxSource = nativeEntryScan.result

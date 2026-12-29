@@ -5,6 +5,7 @@
  * A build can reach the remote entry before the first module that imports a remote. The registry
  * would then be written without any.
  */
+import { isClientBundled } from '../utils/bundling';
 import {
   hasRemotes,
   type NormalizedModuleFederationOptions,
@@ -19,7 +20,7 @@ export default function pluginConfiguredRemotes(
   return {
     name: 'module-federation-configured-remotes',
     enforce: 'pre',
-    config(config, { command: _command }) {
+    config(config, { command }) {
       // Eagerly register configured remotes before localSharedImportMap is
       // first written. In build, remoteEntry can be traced before app modules
       // hit the remote alias resolver, which otherwise leaves usedRemotes empty
@@ -31,7 +32,7 @@ export default function pluginConfiguredRemotes(
       for (const key of Object.keys(remotes)) {
         ensureUsedRemote(key, options);
       }
-      if (_command === 'serve') {
+      if (!isClientBundled(config, command)) {
         config.optimizeDeps = config.optimizeDeps || {};
         config.optimizeDeps.exclude = config.optimizeDeps.exclude || [];
         config.optimizeDeps.include = config.optimizeDeps.include || [];

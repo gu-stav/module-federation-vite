@@ -2,6 +2,7 @@
  * Writes the manifest and the stats file (`manifest`), which list the exposes, shares and remotes
  * of a container with their files. Dev serves them, a build emits them.
  */
+import { isClientBundled, unbundledDevOnly } from '../utils/bundling';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -51,7 +52,6 @@ import type {
   ViteConfig,
   VitePlugin,
 } from '../utils/viteTypes';
-import type { MfCommand } from '../utils/ssrCapabilities';
 
 /**
  * Resolves the build version for the module federation manifest.
@@ -248,37 +248,38 @@ function getRemoteContainerName(remoteKey: string, remote: NormalizedRemote) {
   return remote.name;
 }
 
+export function getManifestFileNames(
+  manifest: NormalizedModuleFederationOptions['manifest']
+): string[] {
+  if (!manifest) return [];
+  const { filePath = '', fileName = 'mf-manifest.json' } = manifest === true ? {} : manifest;
+  const name = normalizePathForImport(path.join(filePath, fileName || 'mf-manifest.json'));
+  return [name, getStatsFileName(name)];
+}
+
+interface ManifestFiles {
+  remoteEntryFile: string | undefined;
+  ssrRemoteEntryFile: string | undefined;
+  fallbackAssets: AssetMap;
+}
+
 const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] => {
   const { filename, getPublicPath, manifest: manifestOptions } = mfOptions;
 
-  let mfManifestName =
-    manifestOptions === true
-      ? 'mf-manifest.json'
-      : typeof manifestOptions === 'object'
-        ? normalizePathForImport(
-            path.join(
-              manifestOptions?.filePath || '',
-              manifestOptions?.fileName || 'mf-manifest.json'
-            )
-          )
-        : undefined;
-
-  let mfManifestStatsName = mfManifestName ? getStatsFileName(mfManifestName) : undefined;
+  const [mfManifestName, mfManifestStatsName] = getManifestFileNames(manifestOptions);
   const isConsumerProject = !isRemoteContainer(mfOptions);
   let disableAssetsAnalyze = false;
 
   let root: string;
-  let remoteEntryFile: string;
-  let ssrRemoteEntryFile: string | undefined;
+  let remoteEntryFile: string | undefined;
   let publicPath: string;
-  let _command: MfCommand;
   let _originalConfigBase: string | undefined;
   let viteConfig: ViteConfig;
 
   return [
     {
       name: 'module-federation-manifest',
-      apply: 'serve',
+      ...unbundledDevOnly,
       /**
        * Stores resolved Vite config for later use
        */
@@ -316,7 +317,14 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
             res.setHeader('Access-Control-Allow-Origin', '*');
             void (async () => {
               const manifest = await applyManifestAdditionalData(
-                generateMFManifest({}, disableAssetsAnalyze)
+                generateMFManifest(
+                  {},
+                  {
+                    remoteEntryFile: devRemoteEntryFile,
+                    ssrRemoteEntryFile: getSsrRemoteEntryFileName(mfOptions, devRemoteEntryFile),
+                    fallbackAssets: createRemoteEntryAssetMap(devRemoteEntryFile),
+                  }
+                )
               );
               res.end(JSON.stringify(manifest));
             })().catch(next);
@@ -335,7 +343,6 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
        * @param command - Current Vite command (serve/build)
        */
       config(config, { command }) {
-        _command = command;
         if (!config.build) config.build = {};
         if (!config.build.manifest) {
           config.build.manifest = config.build.manifest || !!mfManifestName;
@@ -343,7 +350,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
         // Consumer dev servers skip asset analysis unless explicitly configured.
         disableAssetsAnalyze = resolveDisableAssetsAnalyze(
           manifestOptions,
-          command === 'serve' && isConsumerProject
+          !isClientBundled(config, command) && isConsumerProject
         );
         _originalConfigBase = config.base;
       },
@@ -351,7 +358,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
         viteConfig = config;
         root = config.root;
         let base = config.base;
-        if (_command === 'serve') {
+        if (config.command === 'serve') {
           base = (config.server.origin || '') + config.base;
         }
         // resolvePublicPath treats "auto" as unset to avoid broken concatenation
@@ -372,7 +379,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
        * finishes with the SSR entry on disk points the manifest and stats at it.
        */
       writeBundle(outputOptions) {
-        if (!mfManifestName || _command !== 'build' || isConsumerProject) return;
+        if (!mfManifestName || isConsumerProject) return;
 
         const ssrEntryName = getSsrRemoteEntryFileName(mfOptions);
         const outDirs = [
@@ -429,19 +436,14 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
         let filesMap: PreloadMap = Object.create(null);
 
         const foundRemoteEntryFile = findRemoteEntryFile(mfOptions.filename, bundle);
+        remoteEntryFile = foundRemoteEntryFile ?? remoteEntryFile;
         const expectedSsrRemoteEntryFile = getSsrRemoteEntryFileName(mfOptions);
-        const foundSsrRemoteEntryFile = Object.values(bundle).find(
-          (file) => file.fileName === expectedSsrRemoteEntryFile
-        )?.fileName;
-
-        // First pass: Find remoteEntry file
-        if (foundRemoteEntryFile) {
-          remoteEntryFile = foundRemoteEntryFile;
-        }
         // A plain client build emits no SSR entry; advertising the expected
         // filename anyway sends Node consumers to a 404. A standalone SSR
         // build adds the entry in writeBundle once the file exists.
-        ssrRemoteEntryFile = foundSsrRemoteEntryFile;
+        const servesSsrRemoteEntry =
+          viteConfig.command === 'serve' ||
+          Object.values(bundle).some((file) => file.fileName === expectedSsrRemoteEntryFile);
 
         // Second pass: Collect all CSS assets
         const allCssAssets =
@@ -533,8 +535,11 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
         }
 
         const manifest = await applyManifestAdditionalData(
-          generateMFManifest(filesMap, disableAssetsAnalyze),
-          undefined
+          generateMFManifest(filesMap, {
+            remoteEntryFile,
+            ssrRemoteEntryFile: servesSsrRemoteEntry ? expectedSsrRemoteEntryFile : undefined,
+            fallbackAssets: createEmptyAssetMap(),
+          })
         );
 
         this.emitFile({
@@ -564,26 +569,21 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
    * @param preloadMap - Map of module assets to include
    * @returns Complete manifest object
    */
-  function generateMFManifest(preloadMap: PreloadMap, disableAssetsAnalyze = false) {
+  function generateMFManifest(
+    preloadMap: PreloadMap,
+    { remoteEntryFile, ssrRemoteEntryFile, fallbackAssets }: ManifestFiles
+  ) {
     const options = mfOptions;
     const { name, varFilename } = options;
-    // Dev serves the container at the unhashed configured path, even when
-    // bundledDev emits it under another name.
-    const resolvedRemoteEntryFile =
-      _command === 'serve' ? resolveHashPlaceholderFileName(filename) : remoteEntryFile;
     const remoteEntry = {
-      name: resolvedRemoteEntryFile,
+      name: remoteEntryFile,
       path: '',
       type: 'module',
     };
-    const resolvedSsrRemoteEntryFile =
-      _command === 'serve'
-        ? getSsrRemoteEntryFileName(mfOptions, resolvedRemoteEntryFile)
-        : ssrRemoteEntryFile;
-    const ssrRemoteEntry = resolvedSsrRemoteEntryFile
+    const ssrRemoteEntry = ssrRemoteEntryFile
       ? {
-          name: resolvedSsrRemoteEntryFile,
-          path: _command === 'serve' ? '/__mf_ssr__/' : '',
+          name: ssrRemoteEntryFile,
+          path: viteConfig.command === 'serve' ? '/__mf_ssr__/' : '',
           type: 'module',
         }
       : undefined;
@@ -615,11 +615,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
       // shareItem can be undefined when a key was added to usedShares before
       // excludeSharedSubDependencies removed it from options.shared in dev mode.
       if (!shareItem) return [];
-      const assets =
-        preloadMap[shareKey] ||
-        (_command === 'serve' && resolvedRemoteEntryFile
-          ? createRemoteEntryAssetMap(resolvedRemoteEntryFile)
-          : createEmptyAssetMap());
+      const assets = preloadMap[shareKey] || fallbackAssets;
 
       const treeShakingUsage = getTreeShakingExportUsage(
         shareKey,
@@ -672,11 +668,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
     const exposes = Object.entries(options.exposes).map(([key, value]) => {
       const formatKey = key.replace('./', '');
       const sourceFile = value.import;
-      const assets =
-        preloadMap[sourceFile] ||
-        (_command === 'serve' && resolvedRemoteEntryFile
-          ? createRemoteEntryAssetMap(resolvedRemoteEntryFile)
-          : createEmptyAssetMap());
+      const assets = preloadMap[sourceFile] || fallbackAssets;
       // The MF runtime appends a manifest expose's CSS to document.head; 'manual' exposes
       // publish theirs on window instead.
       const manualCss = value.cssInjection === 'manual';

@@ -4,6 +4,7 @@
  * Preloading the chunks that start federation would evaluate them before the host has set up the
  * share scope, so they are removed from the preload lists that Vite writes.
  */
+import { bundledOnly } from '../utils/bundling';
 import * as path from 'node:path';
 import { escapeRegExp } from '../utils/regexEscape';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
@@ -51,7 +52,7 @@ export default function pluginModulePreload(
   return {
     name: 'module-federation-module-preload',
     enforce: 'pre',
-    apply: 'build',
+    ...bundledOnly,
     config(config) {
       config.build = config.build || {};
       if (config.build.modulePreload === false) return;

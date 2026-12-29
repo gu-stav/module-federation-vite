@@ -4,6 +4,8 @@
  * One `federation()` call can serve several environments, so these values can't be part of its
  * options. They are worked out here, once per hook, and the generators only read the result.
  */
+import type { UserConfig } from 'vite';
+import { isClientBundled, isGraphBundled } from '../utils/bundling';
 import { getSharedExportConditions } from '../utils/sharedExportConditions';
 import { isServerContext } from '../utils/remoteConsumerTarget';
 import type { MfCommand } from '../utils/ssrCapabilities';
@@ -16,8 +18,11 @@ export interface TargetEnvironment {
 }
 
 /** For hooks that run before Vite has created its environments. */
-export function getClientEnvironment(command: MfCommand): TargetEnvironment {
-  return { isBundled: command === 'build' };
+export function getClientEnvironment(
+  config: UserConfig | ViteConfig,
+  command: MfCommand
+): TargetEnvironment {
+  return { isBundled: isClientBundled(config, command) };
 }
 
 export function isSsrBuild(config: ViteConfig): boolean {
@@ -31,7 +36,7 @@ export function getTargetEnvironment(
 ) {
   const environmentConfig = context.environment?.config;
   return {
-    isBundled: config.command === 'build',
+    isBundled: isGraphBundled(context, config.command),
     exportConditions: getSharedExportConditions({
       environmentConditions: environmentConfig?.resolve?.conditions,
       isProduction: environmentConfig?.isProduction ?? config.isProduction,

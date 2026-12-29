@@ -1,4 +1,4 @@
-import type { ConfigEnv, Plugin } from 'vite';
+import type { ConfigEnv, Plugin, UserConfig } from 'vite';
 import { federation } from '../index';
 import { callHook } from '../utils/__tests__/viteHookHelpers';
 
@@ -39,7 +39,7 @@ const STEPS: Record<string, string[]> = {
   ],
   'module-federation-vite': [
     'module-federation-vite',
-    'module-federation-bundled-dev',
+    'module-federation-bundled-dev-eager',
     'module-federation-runtime-defines',
     'module-federation-nitro',
   ],
@@ -52,9 +52,11 @@ function combinePlugins(main: Plugin, plugins: Plugin[]): Plugin {
     const users = plugins.filter((plugin) => plugin[name]);
     if (!users.length) continue;
     combined[name] = function (this: unknown, ...args: unknown[]) {
-      const active = users.filter(
-        ({ apply }) => name !== 'config' || !apply || apply === (args[1] as ConfigEnv).command
-      );
+      const active = users.filter(({ apply }) => {
+        if (name !== 'config' || !apply) return true;
+        const [config, env] = args as [UserConfig, ConfigEnv];
+        return typeof apply === 'function' ? apply(config, env) : apply === env.command;
+      });
       const results = active.map((plugin) => callHook(plugin[name] as any, this, ...args));
       return results.some((result) => result instanceof Promise)
         ? Promise.all(results).then((values) => values.find((value) => value !== undefined))

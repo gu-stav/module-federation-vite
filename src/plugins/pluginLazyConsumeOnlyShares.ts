@@ -5,6 +5,7 @@
  * other async boundary in an ESM graph without top-level await, so a wrapper
  * reached statically from an entry or an expose keeps loading during `init()`.
  */
+import { bundledOnly } from '../utils/bundling';
 import * as path from 'node:path';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter } from '../utils/codeRewriter';
@@ -114,7 +115,7 @@ export default function pluginLazyConsumeOnlyShares(
 
   return {
     name: 'module-federation:lazy-consume-only-shares',
-    apply: 'build',
+    ...bundledOnly,
     configResolved(config) {
       viteConfig = config;
     },
