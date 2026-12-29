@@ -8,6 +8,7 @@
  *   It is loaded through `remoteEntry.js`, or the file given as its `entry`, and as a script if its
  *   `type` is `var`.
  *   `ssr` is the entry of an additional SSR build into the same directory.
+ * - `builtApp()` is `app()` for an app that is built in every project.
  * - `devApp()` takes the same options as `app()`, but starts a dev server. `writeFiles()` changes the
  *   running app, and `restart()` starts a new server that reuses the optimizer cache.
  * - `localRemote()` takes the same options as `app()` and creates a project with a `vite.config.js`,
@@ -18,6 +19,8 @@
  * - `open()` opens an app in a new page and collects its errors. Its `prepare` callback runs before
  *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
  *   reports the collected errors and the HTML when its condition is never met.
+ *
+ * In the `bundled-dev` project of vitest.config.ts, `app()` and `devApp()` start a bundled dev server.
  *
  * The browser starts when a test opens its first app. When the test finishes, it closes before the
  * servers, because servers wait for open connections.
@@ -32,15 +35,25 @@ import {
   createServer,
   mergeConfig,
   type InlineConfig,
+  type Plugin,
   type Rollup,
   type UserConfig,
   type ViteDevServer,
 } from 'vite';
-import { onTestFinished } from 'vitest';
+import { inject, onTestFinished } from 'vitest';
 import { federation } from '../../src';
+import { getBundledDev } from '../../src/utils/bundling';
 import { createBrowser, getOrigin, serveDirectory, type StaticServer } from './browser';
 import { getBuildOutput, type FederationOptions } from './build';
 import { createWorkspace, writeFiles, type Files, type ProjectOptions } from './workspace';
+
+declare module 'vitest' {
+  interface ProvidedContext {
+    bundledDev: boolean;
+  }
+}
+
+export const bundledDev = inject('bundledDev');
 
 interface ViteConfigOptions {
   root: string;
@@ -77,6 +90,13 @@ interface LocalRemote {
 const localRemoteConfigs = new Map<string, () => InlineConfig>();
 Reflect.set(globalThis, '__MF_TEST_LOCAL_REMOTE_CONFIGS__', localRemoteConfigs);
 
+const noFavicon: Plugin = {
+  name: 'no-favicon',
+  configureServer(server) {
+    server.middlewares.use('/favicon.ico', (_, response) => response.writeHead(204).end());
+  },
+};
+
 export function createViteConfig({
   root,
   federation: options,
@@ -95,8 +115,9 @@ export function createViteConfig({
       },
       build: { target: 'chrome91' },
       optimizeDeps: { include: [], exclude: [] },
-      server: { host: '127.0.0.1', port: 0, cors: true },
-      plugins: [federation({ filename: 'remoteEntry.js', dts: false, ...options })],
+      ...(bundledDev ? { experimental: { bundledDev } } : {}),
+      server: { host: '127.0.0.1', port: 0, cors: true, forwardConsole: false },
+      plugins: [noFavicon, federation({ filename: 'remoteEntry.js', dts: false, ...options })],
     },
     viteConfig
   );
@@ -144,7 +165,30 @@ export async function createFederationTest() {
     };
   }
 
-  async function app({ ssr, ...options }: AppOptions): Promise<App> {
+  async function bundledDevApp(options: AppOptions): Promise<App> {
+    const config = await createApp(options);
+    const output: App['output'][number][] = [];
+    const captureOutput: Plugin = {
+      name: 'capture-output',
+      generateBundle(_, bundle) {
+        const files = Object.values(bundle).filter(({ fileName }) => !fileName.endsWith('.map'));
+        output.splice(0, output.length, ...files);
+      },
+    };
+    const { origin, server } = await startDevServer({
+      ...config,
+      viteConfig: mergeConfig({ plugins: [captureOutput] }, config.viteConfig ?? {}),
+    });
+    await getBundledDev(server).waitForInitialBuildFinish();
+    return {
+      origin,
+      close: () => server.close(),
+      outDir: path.join(config.root, 'dist'),
+      output: output as App['output'],
+    };
+  }
+
+  async function builtApp({ ssr, ...options }: AppOptions): Promise<App> {
     const config = await createApp(options);
     const { output } = getBuildOutput(await build(createViteConfig(config)));
 
@@ -223,5 +267,12 @@ export async function createFederationTest() {
     return { page, pageErrors, consoleErrors, waitFor };
   }
 
-  return { app, devApp, localRemote, open, serveFiles };
+  return {
+    app: bundledDev ? bundledDevApp : builtApp,
+    builtApp,
+    devApp,
+    localRemote,
+    open,
+    serveFiles,
+  };
 }

@@ -1,15 +1,10 @@
-import { version as viteVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 import { pkg } from './helpers/workspace';
 
-const supportsBundledDev = Number.parseInt(viteVersion, 10) >= 8;
-
-const viteConfig = { experimental: { bundledDev: true } };
-
 const INDEX_HTML = '<script type="module" src="/src/main.js"></script>\n';
 
-describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatibility', () => {
+describe('Vite bundledDev Module Federation compatibility', () => {
   it('loads an expose from a bundledDev remote', async () => {
     const { devApp, open } = await createFederationTest();
     const remote = await devApp({
@@ -21,7 +16,6 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
           export default 'remote-expose-ready';
         `,
       },
-      viteConfig,
       federation: { name: 'bundledDevRemote', exposes: { './App': './src/App.js' } },
     });
     const host = await devApp({
@@ -34,13 +28,9 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
           })();
         `,
       },
-      viteConfig,
       remotes: { bundledDevRemote: remote },
       federation: { name: 'bundledDevHost' },
     });
-
-    expect(remote.server.config.experimental.bundledDev).toBe(true);
-    expect(host.server.config.experimental.bundledDev).toBe(true);
 
     const remoteEntryResponse = await fetch(`${remote.origin}/remoteEntry.js`);
     expect(remoteEntryResponse.status).toBe(200);
@@ -90,7 +80,6 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
           export default 'chain-' + sum;
         `,
       },
-      viteConfig,
       federation: { name: 'bundledDevChainRemote', exposes: { './App': './src/App.js' } },
     });
     const host = await devApp({
@@ -103,7 +92,6 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
           })();
         `,
       },
-      viteConfig,
       remotes: { bundledDevChainRemote: remote },
       federation: { name: 'bundledDevChainHost' },
     });
@@ -138,7 +126,6 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
         'src/main.js': 'document.body.textContent = "remote-ready";\n',
         'src/App.js': 'export default "remote-hmr";\n',
       },
-      viteConfig,
       federation: {
         name: 'bundledDevRemoteHmr',
         exposes: { './App': './src/App.js' },
@@ -157,7 +144,6 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
         'src/main.js': 'document.body.textContent = "remote-ready";\n',
         'src/App.js': 'export default "static-remote-expose-ready";\n',
       },
-      viteConfig,
       federation: { name: 'bundledDevStaticRemote', exposes: { './App': './src/App.js' } },
     });
     const host = await devApp({
@@ -168,12 +154,9 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
           document.body.textContent = remote;
         `,
       },
-      viteConfig,
       remotes: { bundledDevStaticRemote: remote },
       federation: { name: 'bundledDevStaticHost' },
     });
-
-    expect(host.server.config.experimental.bundledDev).toBe(true);
 
     const { pageErrors, waitFor } = await open(host);
     await waitFor(() => document.body.textContent === 'static-remote-expose-ready');
@@ -198,7 +181,6 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
           export default instance;
         `,
       },
-      viteConfig,
       federation: { name: 'bundledDevSharedRemote', exposes: { './App': './src/App.js' }, shared },
     });
     const host = await devApp({
@@ -215,13 +197,9 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
           })();
         `,
       },
-      viteConfig,
       remotes: { bundledDevSharedRemote: remote },
       federation: { name: 'bundledDevSharedHost', shared },
     });
-
-    expect(remote.server.config.experimental.bundledDev).toBe(true);
-    expect(host.server.config.experimental.bundledDev).toBe(true);
 
     const { pageErrors, waitFor } = await open(host);
     await waitFor(() => document.body.textContent === 'shared-singleton-ready');

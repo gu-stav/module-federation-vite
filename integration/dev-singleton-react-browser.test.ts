@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { version as viteVersion } from 'vite';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 import { createWorkspace } from './helpers/workspace';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -163,7 +163,7 @@ document.body.textContent = window.__issue1104Result;
   // evaluates, so without it a synchronous consumer sees an undefined binding
   // exactly like #1104 -- just reached through the wrong-target injection
   // instead of a missing preload.
-  it.each(['rollupOptions', 'rolldownOptions'] as const)(
+  it.skipIf(bundledDev).each(['rollupOptions', 'rolldownOptions'] as const)(
     'boots on first load when build.%s.input targets a non-HTML file',
     async (inputOption) => {
       const { devApp, open } = await createFederationTest();
@@ -197,7 +197,7 @@ document.body.textContent = window.__issueBuildInputResult;
     60_000
   );
 
-  it('serves an optimized ESM React provider', async () => {
+  it.skipIf(bundledDev)('serves an optimized ESM React provider', async () => {
     const { devApp } = await createFederationTest();
     const { origin } = await devApp({
       nodeModules,
@@ -327,6 +327,7 @@ export const getRemoteInfo = (key: object) => ({
 });
 `;
     const remoteOne = await devApp({
+      remove: ['index.html'],
       files: { 'src/RemoteOne.ts': remoteInfo },
       federation: {
         name: 'issue978RemoteOne',
@@ -336,6 +337,7 @@ export const getRemoteInfo = (key: object) => ({
       },
     });
     const remoteTwo = await devApp({
+      remove: ['index.html'],
       files: { 'src/RemoteTwo.ts': remoteInfo },
       federation: {
         name: 'issue978RemoteTwo',
