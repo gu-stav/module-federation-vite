@@ -1,0 +1,81 @@
+diff --git a/integration/parallel-builds.test.ts b/integration/parallel-builds.test.ts
+new file mode 100644
+index 0000000..d7c029f
+--- /dev/null
++++ b/integration/parallel-builds.test.ts
+@@ -0,0 +1,35 @@
++import { build } from 'vite';
++import { expect, it } from 'vitest';
++import { getBuildOutput } from './helpers/build';
++import { createViteConfig } from './helpers/federation';
++import { getAllChunkCode } from './helpers/matchers';
++import { createWorkspace, pkg } from './helpers/workspace';
++
++it('builds two projects with different copies of a share at the same time', async () => {
++  const { createProject } = await createWorkspace();
++  const buildProject = async (name: string) => {
++    const root = await createProject(name, {
++      files: {
++        'main.js': `import { ${name} } from 'lib'; console.log(${name});`,
++        ...pkg(
++          'lib',
++          { version: '1.0.0', type: 'module', exports: './index.js' },
++          { 'index.js': `export const ${name} = 'value of ${name}'; export default 1;` }
++        ),
++      },
++    });
++    const federation = { name, shared: { lib: { singleton: true } } };
++    const viteConfig = { build: { write: false } };
++    const output = getBuildOutput(await build(createViteConfig({ root, federation, viteConfig })));
++    return getAllChunkCode(output);
++  };
++  const names = ['first', 'second'];
++  const results = await Promise.allSettled(names.map(buildProject));
++
++  expect(results).toEqual(
++    names.map((name) => ({
++      status: 'fulfilled',
++      value: expect.stringContaining(`value of ${name}`),
++    }))
++  );
++});
+diff --git a/integration/remote-hmr-taken-port.test.ts b/integration/remote-hmr-taken-port.test.ts
+new file mode 100644
+index 0000000..c07cd03
+--- /dev/null
++++ b/integration/remote-hmr-taken-port.test.ts
+@@ -0,0 +1,34 @@
++import { createServer } from 'node:http';
++import { expect, it, onTestFinished, vi } from 'vitest';
++import { getOrigin } from './helpers/browser';
++import { createFederationTest } from './helpers/federation';
++
++it('reloads the host when the configured port of the remote is taken', async () => {
++  const other = createServer();
++  await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
++  onTestFinished(() => {
++    other.close();
++    other.closeAllConnections();
++  });
++  const { devApp } = await createFederationTest();
++  const dev = { remoteHmr: 'full-reload' } as const;
++  const remote = await devApp({
++    files: { 'main.js': '', 'widget.js': '' },
++    federation: { name: 'remote', exposes: { './Widget': './widget.js' }, dev },
++    viteConfig: { server: { port: Number(new URL(getOrigin(other)).port) } },
++  });
++  const host = await devApp({
++    files: { 'main.js': '' },
++    federation: { name: 'host', dev },
++    remotes: { remote },
++  });
++  const send = vi.spyOn(host.server.ws, 'send');
++
++  await vi.waitFor(
++    async () => {
++      await remote.writeFiles({ 'widget.js': `export const value = ${Date.now()};` });
++      expect(send).toHaveBeenCalledWith({ type: 'full-reload' });
++    },
++    { timeout: 3000, interval: 100 }
++  );
++});

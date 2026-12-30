@@ -1,0 +1,141 @@
+diff --git a/src/virtualModules/virtualShared_preBuild.ts b/src/virtualModules/virtualShared_preBuild.ts
+index f6647d9..30e981c 100644
+--- a/src/virtualModules/virtualShared_preBuild.ts
++++ b/src/virtualModules/virtualShared_preBuild.ts
+@@ -2562,9 +2562,20 @@ export function writeLoadShareModule(
+   // registered (#1503), so its exports must follow cache writes the way a singleton's do.
+   const rebindsSharedExports = isSingleton || options.shareStrategy === 'version-first';
+   const reactMixedModeGuard = pkg === 'react' && isSingleton ? REACT_MIXED_MODE_GUARD : '';
++  const keepsLocalImport =
++    !isBundled && !servesRemoteSingletonFallback && (isWorkspaceSingleton || isWorkspacePackage);
++  const wrapper = usesDeferredTreeShakingFallback
++    ? 'lazy'
++    : usesDeferredEntryInjectedSingletonFallback
++      ? 'entry-lazy'
++      : usesEagerWorkspaceFallback || usesEntryInjectedRemoteFallback
++        ? 'eager'
++        : usesDeferredSingletonFallback
++          ? 'lazy'
++          : 'static';
+   let exportLine: string;
+   let initBlock = '';
+-  if (usesDeferredTreeShakingFallback) {
++  if (wrapper === 'lazy' || wrapper === 'entry-lazy') {
+     importLine = `${getRuntimeInitPromiseBootstrapCode(false, runtimeInitOwnerImportId)}\n    ${importLine}`;
+     exportLine = generateLazyWorkspaceSingletonExports(
+       edges,
+@@ -2573,24 +2584,11 @@ export function writeLoadShareModule(
+       cacheDescriptor,
+       cacheOwner,
+       treeShakingConsumer,
+-      !isBundled && !servesRemoteSingletonFallback && (isWorkspaceSingleton || isWorkspacePackage),
+-      liveNamedExports
+-    );
+-  } else if (usesDeferredEntryInjectedSingletonFallback) {
+-    importLine = `${getRuntimeInitPromiseBootstrapCode(false, runtimeInitOwnerImportId)}\n    ${importLine}`;
+-    exportLine = generateLazyWorkspaceSingletonExports(
+-      edges,
+-      namedExports,
+-      lazyLocalFallbackSource,
+-      cacheDescriptor,
+-      cacheOwner,
+-      treeShakingConsumer,
+-      false,
++      wrapper === 'lazy' && keepsLocalImport,
+       liveNamedExports,
+-      true,
+-      pkg !== REACT_DOM_CLIENT_SHARE
++      ...(wrapper === 'entry-lazy' ? ([true, pkg !== REACT_DOM_CLIENT_SHARE] as const) : [])
+     );
+-  } else if (usesEagerWorkspaceFallback || usesEntryInjectedRemoteFallback) {
++  } else if (wrapper === 'eager') {
+     exportLine = generateEagerWorkspaceSingletonExports(
+       edges,
+       namedExports,
+@@ -2600,18 +2598,6 @@ export function writeLoadShareModule(
+       treeShakingConsumer,
+       liveNamedExports
+     );
+-  } else if (usesDeferredSingletonFallback) {
+-    importLine = `${getRuntimeInitPromiseBootstrapCode(false, runtimeInitOwnerImportId)}\n    ${importLine}`;
+-    exportLine = generateLazyWorkspaceSingletonExports(
+-      edges,
+-      namedExports,
+-      lazyLocalFallbackSource,
+-      cacheDescriptor,
+-      cacheOwner,
+-      treeShakingConsumer,
+-      !isBundled && !servesRemoteSingletonFallback && (isWorkspaceSingleton || isWorkspacePackage),
+-      liveNamedExports
+-    );
+   } else if (detectedNamedExports === undefined) {
+     // Unknown export coverage cannot be rebound safely: a live default backed by
+     // the shared cache plus `export *` backed by the local source can mix two
+@@ -2705,25 +2691,19 @@ export function writeLoadShareModule(
+         ? devImportSource
+         : sharedImportSource;
+   const prebuildImportLine =
+-    usesEagerWorkspaceFallback || usesEntryInjectedRemoteFallback
+-      ? ''
+-      : usesDeferredSingletonFallback || usesDeferredTreeShakingFallback
+-        ? !servesRemoteSingletonFallback &&
+-          usesDeferredSingletonFallback &&
+-          !isBundled &&
+-          (isWorkspaceSingleton || isWorkspacePackage)
+-          ? edges.importNamespace(lazyLocalFallbackSource)
+-          : ''
+-        : edges.importNamespace(staticLocalShareSource);
+-  const devDynamicImportLine = isWorkspacePackage
+-    ? ''
+-    : usesDeferredSingletonFallback ||
+-        usesDeferredTreeShakingFallback ||
+-        usesDeferredEntryInjectedSingletonFallback
+-      ? ''
+-      : !isBundled && !skipServePrebuildWarmup
+-        ? `;() => import(${escapeGeneratedStringLiteral(devImportSource)}).catch(() => {});`
++    wrapper === 'static'
++      ? edges.importNamespace(staticLocalShareSource)
++      : wrapper === 'lazy' && keepsLocalImport
++        ? edges.importNamespace(lazyLocalFallbackSource)
+         : '';
++  const devDynamicImportLine =
++    !isWorkspacePackage &&
++    !isBundled &&
++    !skipServePrebuildWarmup &&
++    !usesDeferredSingletonFallback &&
++    (wrapper === 'static' || wrapper === 'eager')
++      ? `;() => import(${escapeGeneratedStringLiteral(devImportSource)}).catch(() => {});`
++      : '';
+ 
+   // Every `from` clause is emitted by now, so eligibility is final.
+   const cacheHelpers = recordCoalescability(
+@@ -2736,16 +2716,10 @@ export function writeLoadShareModule(
+     ? getSharedCacheHelpersImportCode(options)
+     : sharedCacheHelperCode;
+ 
+-  // These export blocks declare `exportModule` themselves; the plain body must not declare it a second time.
+-  const exportLineDeclaresModule =
+-    usesDeferredSingletonFallback ||
+-    usesDeferredTreeShakingFallback ||
+-    usesDeferredEntryInjectedSingletonFallback ||
+-    usesEagerWorkspaceFallback ||
+-    usesEntryInjectedRemoteFallback;
+-  const moduleBody = exportLineDeclaresModule
+-    ? `
+-    ${usesDeferredEntryInjectedSingletonFallback ? '' : prebuildImportLine}
++  const moduleBody =
++    wrapper !== 'static'
++      ? `
++    ${prebuildImportLine}
+     ${devDynamicImportLine}
+     ${importLine}
+     ${cacheHelpers}
+@@ -2753,7 +2727,7 @@ export function writeLoadShareModule(
+     ${initializedLocalShareModuleCode}
+     ${exportLine}
+   `
+-    : `
++      : `
+     ${prebuildImportLine}
+     ${devDynamicImportLine}
+     ${importLine}
