@@ -18,6 +18,7 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 **Draft (2026-12-31):**
 
+- [#1838](https://github.com/module-federation/vite/pull/1838), server rendering in dev crashed after an edit in the host. **#1820 needs it:** since #1828, `ssr-dev-remote-edit` fails in bundled dev without it. Merge it, then rebase #1820. The rebase conflicts in `ssr-static-remote-imports.test.ts`: keep `rendersInDev`, drop `production` with `bundledDev`, and skip the new test in bundled dev, because Vite doesn't watch the root of a host there.
 - [#1837](https://github.com/module-federation/vite/pull/1837), test edits are written in one step. Fixes the flaky `react-host-refresh-browser.test.ts`.
 - [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Rebased onto `b136b789`; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
 
@@ -29,7 +30,7 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 ## Next steps
 
-1. **Merge the open PRs**, #1837 first, because it fixes a flaky test.
+1. **Merge the open PRs**, #1837 and #1838 first. Then rebase #1820.
 2. **Bug on `main`:** 2.6. The test is ready.
 3. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
 
@@ -43,7 +44,7 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 - **Vitest's bundled mode** can't be judged yet: the newest beta (5.2.0-beta.3) is older than that feature.
 - **Untested switches:** I undid 47 switches of #1820 one by one. Most of those that no test notices only keep parity with a build, such as `pluginEntryScan`, `pluginUntangleShareChunks` and `pluginSsrRuntimeInit`.
 
-- **Flaky test:** `ssr-dev-remote-edit.test.ts` can fail under load with "render 1" instead of "render 2". It failed once on `main` (32 test runs) and once with #1823. It has not been seen in CI. The cause may be the one that #1837 fixes, which is not confirmed.
+- **Flaky test:** `ssr-dev-remote-edit.test.ts` can fail under load with "render 1" instead of "render 2". Only seen on macOS: the watcher reports files that the test has just created as changed, so the remote announces an edit. #1837 doesn't fix this.
 - **Flaky test, fixed by #1837:** `react-host-refresh-browser.test.ts`. The test helper emptied a file before it wrote the content. Vite read the empty file, and its watcher dropped the second change within 50 ms.
 - **Flaky test, fixed by #1822:** `local-remotes.test.ts` failed with an unhandled "Failed to write to output file … deps_temp" error. Runs that started before #1822 was merged can still show it.
 - **One place to select the project:** moving `selectProject()` into the first `config` hook breaks 23 unit tests in `src/__tests__/index.test.ts`, because they run single `config` hooks.
