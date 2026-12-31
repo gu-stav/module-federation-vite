@@ -16,20 +16,18 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 ## Pull requests for `main`
 
-**Ready for review (2026-12-31):**
+**Draft (2026-12-31):**
 
-- [#1819](https://github.com/module-federation/vite/pull/1819), request waterfalls wait for late requests, and every test has 30 s. Conflicts with #1820 in `vitest.config.ts`: add `testTimeout: 30_000` to the shared `test` block there.
+- [#1837](https://github.com/module-federation/vite/pull/1837), test edits are written in one step. Fixes the flaky `react-host-refresh-browser.test.ts`.
+- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Rebased onto `f186836e`. Its title check fails until the `WIP:` prefix is removed. Conflicts with [#1830](https://github.com/module-federation/vite/pull/1830) in `pluginRemoteNamedExports.ts` and with [#1833](https://github.com/module-federation/vite/pull/1833) in `pluginFederationChunks.ts`.
 
-**Draft:**
+#1830 to #1836 come from another session.
 
-- [#1823](https://github.com/module-federation/vite/pull/1823), a scope for each `federation()` call. Fixes 2.5 and does most of 3.1. Also fixes a relative `root` in a monorepo, where shared packages were not found. Merges cleanly with #1819. Conflicts with #1820 in `pluginProxySharedModule_preBuild.ts`.
-- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Rebased onto `81336fe8`. Its title check fails until the `WIP:` prefix is removed.
-
-**Merged:** [#1811](https://github.com/module-federation/vite/pull/1811) (persistent cache), [#1813](https://github.com/module-federation/vite/pull/1813) (CommonJS shares in dev), [#1815](https://github.com/module-federation/vite/pull/1815) (flaky hot update tests), [#1817](https://github.com/module-federation/vite/pull/1817) (native scan of components), [#1818](https://github.com/module-federation/vite/pull/1818) (React islands, Vue hot updates), [#1809](https://github.com/module-federation/vite/pull/1809) (`TargetEnvironment`), [#1810](https://github.com/module-federation/vite/pull/1810) (dead branches, type check in CI), [#1812](https://github.com/module-federation/vite/pull/1812) (ESM-only shares, 2.8), [#1798](https://github.com/module-federation/vite/pull/1798) and [#1806](https://github.com/module-federation/vite/pull/1806) (integration tests), [#1799](https://github.com/module-federation/vite/pull/1799) (crash while types are generated), [#1800](https://github.com/module-federation/vite/pull/1800) (one plugin per purpose instead of a large `src/index.ts`), [#1801](https://github.com/module-federation/vite/pull/1801) (failed builds stall), [#1802](https://github.com/module-federation/vite/pull/1802) (stale server-rendered output of a remote).
+**Merged:** [#1819](https://github.com/module-federation/vite/pull/1819) (stable waterfalls, 30 s limit), [#1823](https://github.com/module-federation/vite/pull/1823) (a scope for each `federation()` call, 2.5, most of 3.1, relative roots in a monorepo), [#1829](https://github.com/module-federation/vite/pull/1829) (dead code), [#1811](https://github.com/module-federation/vite/pull/1811) (persistent cache), [#1813](https://github.com/module-federation/vite/pull/1813) (CommonJS shares in dev), [#1815](https://github.com/module-federation/vite/pull/1815) (flaky hot update tests), [#1817](https://github.com/module-federation/vite/pull/1817) (native scan of components), [#1818](https://github.com/module-federation/vite/pull/1818) (React islands, Vue hot updates), [#1809](https://github.com/module-federation/vite/pull/1809) (`TargetEnvironment`), [#1810](https://github.com/module-federation/vite/pull/1810) (dead branches, type check in CI), [#1812](https://github.com/module-federation/vite/pull/1812) (ESM-only shares, 2.8), [#1798](https://github.com/module-federation/vite/pull/1798) and [#1806](https://github.com/module-federation/vite/pull/1806) (integration tests), [#1799](https://github.com/module-federation/vite/pull/1799) (crash while types are generated), [#1800](https://github.com/module-federation/vite/pull/1800) (one plugin per purpose instead of a large `src/index.ts`), [#1801](https://github.com/module-federation/vite/pull/1801) (failed builds stall), [#1802](https://github.com/module-federation/vite/pull/1802) (stale server-rendered output of a remote).
 
 ## Next steps
 
-1. **Merge the open PRs**, #1819 first, because it fixes a flaky test.
+1. **Merge the open PRs**, #1837 first, because it fixes a flaky test.
 2. **Bug on `main`:** 2.6. The test is ready.
 3. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
 
@@ -41,8 +39,9 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 - **Vitest's bundled mode** can't be judged yet: the newest beta (5.2.0-beta.3) is older than that feature.
 - **Untested switches:** I undid 47 switches of #1820 one by one. Most of those that no test notices only keep parity with a build, such as `pluginEntryScan`, `pluginUntangleShareChunks` and `pluginSsrRuntimeInit`.
 
-- **Flaky test:** `ssr-dev-remote-edit.test.ts` can fail under load with "render 1" instead of "render 2". It failed once on `main` (32 test runs) and once with #1823. The cause is not known. It has not been seen in CI.
-- **Flaky test:** `react-host-refresh-browser.test.ts` failed once in CI on #1820 (Vite 8, normal dev, Linux). The page kept `before 1!`, without errors and with an open WebSocket, so the update never arrived. It passed in 36 runs on slow cores on a Mac. The file watcher was ready long before the edit. The cause is not known.
+- **Flaky test:** `ssr-dev-remote-edit.test.ts` can fail under load with "render 1" instead of "render 2". It failed once on `main` (32 test runs) and once with #1823. It has not been seen in CI. The cause may be the one that #1837 fixes, which is not confirmed.
+- **Flaky test, fixed by #1837:** `react-host-refresh-browser.test.ts`. The test helper emptied a file before it wrote the content. Vite read the empty file, and its watcher dropped the second change within 50 ms.
+- **Flaky test:** `local-remotes.test.ts` fails with an unhandled "Failed to write to output file … deps_temp" error on Vite 5, 6 and 8. It was in 3 of the last 14 failed CI runs. A server closes or its folder is deleted while Vite pre-bundles `@module-federation/runtime`. Not reproduced: 480 closes of a plain Vite server and 160 closes of a host with two local remotes had no error. Vitest's guess at the test is unreliable: the test it names on Vite 5 and 6 does not pre-bundle.
 - **One place to select the project:** moving `selectProject()` into the first `config` hook breaks 23 unit tests in `src/__tests__/index.test.ts`, because they run single `config` hooks.
 
 ## 1. What the branch does
