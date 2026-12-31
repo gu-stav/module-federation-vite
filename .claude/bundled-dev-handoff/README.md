@@ -1,6 +1,6 @@
 # Bundled dev in `@module-federation/vite`: handoff
 
-Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](https://github.com/module-federation/vite/pull/1820), branch `feat/bundled-dev` on the fork `gu-stav/module-federation-vite`, based on `upstream/main` at `27892705`. **Its description is the current state.** This branch, `feat/bundled-environments`, only keeps these notes and the measuring scripts; sections 1 and 4 describe the older version of the code.
+Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](https://github.com/module-federation/vite/pull/1820), branch `feat/bundled-dev` on the fork `gu-stav/module-federation-vite`, based on `upstream/main` at `81336fe8`. **Its description is the current state.** This branch, `feat/bundled-environments`, only keeps these notes and the measuring scripts; sections 1 and 4 describe the older version of the code.
 
 - **Tested with:** the latest versions only: Vite 8.4.6, `@vitejs/plugin-react` 6.4.0, Node 24.24.0.
 
@@ -18,22 +18,20 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 **Ready for review (2026-12-31):**
 
-- [#1811](https://github.com/module-federation/vite/pull/1811), support for Rolldown's persistent cache. Approved. Rebased onto `27892705`. The flaky waterfall that #1819 fixes can still turn a check red.
-- [#1818](https://github.com/module-federation/vite/pull/1818), tests for React islands and Vue hot updates. In bundled dev both tests need an opt-out: the first is about builds, and Vue components lose their state on an edit there, also in plain Vite.
-- [#1817](https://github.com/module-federation/vite/pull/1817), rebased after #1816 was merged: the native scan only reads the imports of components.
+- [#1819](https://github.com/module-federation/vite/pull/1819), request waterfalls wait for late requests. Another session works on this branch.
 
 **Draft:**
 
-- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Conflicts with #1811 (four source files) and #1818 (lockfile).
-- [#1819](https://github.com/module-federation/vite/pull/1819), request waterfalls wait for late requests.
+- [#1823](https://github.com/module-federation/vite/pull/1823), a scope for each `federation()` call. Fixes 2.5 and does most of 3.1. Merges cleanly with #1819 and #1820.
+- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Rebased onto `81336fe8`. Its title check fails until the `WIP:` prefix is removed.
 
-**Merged:** [#1809](https://github.com/module-federation/vite/pull/1809) (`TargetEnvironment`), [#1810](https://github.com/module-federation/vite/pull/1810) (dead branches, type check in CI), [#1812](https://github.com/module-federation/vite/pull/1812) (ESM-only shares, 2.8), [#1798](https://github.com/module-federation/vite/pull/1798) and [#1806](https://github.com/module-federation/vite/pull/1806) (integration tests), [#1799](https://github.com/module-federation/vite/pull/1799) (crash while types are generated), [#1800](https://github.com/module-federation/vite/pull/1800) (one plugin per purpose instead of a large `src/index.ts`), [#1801](https://github.com/module-federation/vite/pull/1801) (failed builds stall), [#1802](https://github.com/module-federation/vite/pull/1802) (stale server-rendered output of a remote).
+**Merged:** [#1811](https://github.com/module-federation/vite/pull/1811) (persistent cache), [#1813](https://github.com/module-federation/vite/pull/1813) (CommonJS shares in dev), [#1815](https://github.com/module-federation/vite/pull/1815) (flaky hot update tests), [#1817](https://github.com/module-federation/vite/pull/1817) (native scan of components), [#1818](https://github.com/module-federation/vite/pull/1818) (React islands, Vue hot updates), [#1809](https://github.com/module-federation/vite/pull/1809) (`TargetEnvironment`), [#1810](https://github.com/module-federation/vite/pull/1810) (dead branches, type check in CI), [#1812](https://github.com/module-federation/vite/pull/1812) (ESM-only shares, 2.8), [#1798](https://github.com/module-federation/vite/pull/1798) and [#1806](https://github.com/module-federation/vite/pull/1806) (integration tests), [#1799](https://github.com/module-federation/vite/pull/1799) (crash while types are generated), [#1800](https://github.com/module-federation/vite/pull/1800) (one plugin per purpose instead of a large `src/index.ts`), [#1801](https://github.com/module-federation/vite/pull/1801) (failed builds stall), [#1802](https://github.com/module-federation/vite/pull/1802) (stale server-rendered output of a remote).
 
 ## Next steps
 
-1. **Merge the open PRs**, #1819 first, because it fixes a flaky test. Rebase #1820 after each one that conflicts.
-2. **Bugs on `main`:** 2.5 and 2.6. The tests are ready for both.
-3. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3.
+1. **Merge the open PRs**, #1819 first, because it fixes a flaky test.
+2. **Bug on `main`:** 2.6. The test is ready.
+3. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
 
 ## Found on 2026-12-31
 
@@ -42,6 +40,8 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 - **Vite regression, not reported yet:** since 8.2.0 (vitejs/vite#22979), dev returns the whole `module.exports` as the default import of a CommonJS package with `__esModule`, if the importer is a virtual module whose id starts with `\0`. Builds and 8.1.5 return `exports.default`. Reproduction: https://github.com/gu-stav/vite-virtual-module-cjs-interop. Vite doesn't accept issues written by an LLM, so Gustav has to write it.
 - **Vitest's bundled mode** can't be judged yet: the newest beta (5.2.0-beta.3) is older than that feature.
 - **Untested switches:** I undid 47 switches of #1820 one by one. Most of those that no test notices only keep parity with a build, such as `pluginEntryScan`, `pluginUntangleShareChunks` and `pluginSsrRuntimeInit`.
+
+- **Flaky test:** `ssr-dev-remote-edit.test.ts` can fail under load with "render 1" instead of "render 2". It failed once on `main` (32 test runs) and once with #1823. The cause is not known. It has not been seen in CI.
 
 ## 1. What the branch does
 
@@ -113,7 +113,7 @@ Disabled runtime capabilities (`disableShared` and similar) of one remote also s
 
 These fixes depend on #1809. Shipping the branch is easier than porting them one by one.
 
-### 2.5 Parallel builds in one process break each other
+### 2.5 Parallel builds in one process break each other. Fixed by #1823.
 
 - **Symptom:** two projects that build on their own fail when they build at the same time in one Node process: `"onlyA" is not exported by "...__loadShare__lib..."`. Project A gets the exports of project B's copy of the shared package.
 - **Who is affected:** scripts that run `Promise.all([build(a), build(b)])` with different roots. The same state is also shared by several dev servers in one process: a remote then lists the shares of the host that started last. With a share that only a dependency installs, the page stays blank.
@@ -158,13 +158,12 @@ Done: the split of `src/index.ts` (#1800, with a file header that states the pur
 
 Still open, most useful first. Everything below except 3.6 also applies to `main`. **Line numbers in this section and in the list of broken conditions in section 6 are from before the rebase.** Search for the names.
 
-### 3.1 One context object per federation instance
+### 3.1 State of a federation instance. Mostly done in #1823.
 
-- **Today:** 18 module-level `WeakMap`s in 8 files all use the options object as their key: used shares, used remotes, tree shaking, host init and others. Next to them, the project root, the export conditions, `localSourcePackages` and `explicitSharedKeys` are plain globals.
-- An instance also has three different ids: `getLocalOwnerKey` (`virtualRemoteEntry.ts:91`), `getRemoteOptionsId` (`virtualRemotes.ts:31`) and `getFederationScopeKey` (`virtualModuleScope.ts`).
-- **Proposal:** `createFederationContext(options)` in `federation()` returns one typed object with the options, the id, the root, the conditions and these collections. Plugins receive it in place of `options`.
-- **Why first:** it fixes 2.5, removes the "get or create" helper around each map, and makes the state visible in one place. 16 test files reset modules or change the working directory today.
-- **Steps:** root and conditions first, as the fix for 2.5. `ContainerScope` holds both since #1793, so start there. Then one map at a time.
+- **Done:** every `federation()` call has its own project root and export conditions (`bindPluginsToScope()`), and `createInstanceState()` replaces 18 hand-written `WeakMap` lookups.
+- **Why not one context object:** state stays next to the code that uses it, and no signature or existing test had to change. Passing a context through every function would have touched most of `src`.
+- **Callbacks outside of hooks:** a callback that Vite or a bundler calls later, such as a dev server middleware, needs `bindContainerScope()` if it looks up packages. Without it, the lookup uses the working directory.
+- **Left:** `localSourcePackages` in `packageUtils.ts` still belongs to the whole process, and an instance still has three ids (`getLocalOwnerKey`, `getRemoteOptionsId` and `getFederationScopeKey`).
 
 ### 3.2 Move browser code out of template strings
 
