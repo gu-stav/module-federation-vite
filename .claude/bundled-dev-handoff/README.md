@@ -1,6 +1,6 @@
 # Bundled dev in `@module-federation/vite`: handoff
 
-Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](https://github.com/module-federation/vite/pull/1820), branch `feat/bundled-dev` on the fork `gu-stav/module-federation-vite`, based on `upstream/main` at `3add4c00`. **Its description is the current state.** This branch, `feat/bundled-environments`, only keeps these notes and the measuring scripts; sections 1 and 4 describe the older version of the code.
+Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](https://github.com/module-federation/vite/pull/1820), branch `feat/bundled-dev` on the fork `gu-stav/module-federation-vite`, based on `upstream/main` at `1b87bf9e`. **Its description is the current state.** This branch, `feat/bundled-environments`, only keeps these notes and the measuring scripts; sections 1 and 4 describe the older version of the code.
 
 - **Tested with:** the latest versions only: Vite 8.4.6, `@vitejs/plugin-react` 6.4.0, Node 24.24.0.
 
@@ -18,9 +18,9 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 **Draft (2026-12-31):**
 
-- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Rebased onto `3add4c00`; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
+- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Rebased onto `1b87bf9e`; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
 
-#1830 to #1836 come from another session and are merged. **Follow-up to #1835:** the reviewer wants a PR that removes the rewriting. It should keep the check of the page and drop the check of the generated code.
+#1830 to #1836 and [#1839](https://github.com/module-federation/vite/pull/1839) (removes the rewriting of CommonJS proxy chunks) come from another session and are merged.
 
 **Merged:** [#1838](https://github.com/module-federation/vite/pull/1838) (server rendering in dev crashed after an edit in the host), [#1837](https://github.com/module-federation/vite/pull/1837) (test edits are written in one step), [#1819](https://github.com/module-federation/vite/pull/1819) (stable waterfalls, 30 s limit), [#1823](https://github.com/module-federation/vite/pull/1823) (a scope for each `federation()` call, 2.5, most of 3.1, relative roots in a monorepo), [#1829](https://github.com/module-federation/vite/pull/1829) (dead code), [#1811](https://github.com/module-federation/vite/pull/1811) (persistent cache), [#1813](https://github.com/module-federation/vite/pull/1813) (CommonJS shares in dev), [#1815](https://github.com/module-federation/vite/pull/1815) (flaky hot update tests), [#1817](https://github.com/module-federation/vite/pull/1817) (native scan of components), [#1818](https://github.com/module-federation/vite/pull/1818) (React islands, Vue hot updates), [#1809](https://github.com/module-federation/vite/pull/1809) (`TargetEnvironment`), [#1810](https://github.com/module-federation/vite/pull/1810) (dead branches, type check in CI), [#1812](https://github.com/module-federation/vite/pull/1812) (ESM-only shares, 2.8), [#1798](https://github.com/module-federation/vite/pull/1798) and [#1806](https://github.com/module-federation/vite/pull/1806) (integration tests), [#1799](https://github.com/module-federation/vite/pull/1799) (crash while types are generated), [#1800](https://github.com/module-federation/vite/pull/1800) (one plugin per purpose instead of a large `src/index.ts`), [#1801](https://github.com/module-federation/vite/pull/1801) (failed builds stall), [#1802](https://github.com/module-federation/vite/pull/1802) (stale server-rendered output of a remote).
 
@@ -40,6 +40,7 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 - **Vitest's bundled mode** can't be judged yet: the newest beta (5.2.0-beta.3) is older than that feature.
 - **Untested switches:** I undid 47 switches of #1820 one by one. Most of those that no test notices only keep parity with a build, such as `pluginEntryScan`, `pluginUntangleShareChunks` and `pluginSsrRuntimeInit`.
 
+- **Flaky unit test:** "warns when a slow moduleParsed hook looks like a failure" in `pluginModuleParseEnd.test.ts` failed once under heavy load and passed in every later run. It depends on a real 700 ms delay.
 - **Flaky test:** `ssr-dev-remote-edit.test.ts` can fail under load with "render 1" instead of "render 2". Only seen on macOS: the watcher reports files that the test has just created as changed, so the remote announces an edit. #1837 doesn't fix this.
 - **Flaky test, fixed by #1837:** `react-host-refresh-browser.test.ts`. The test helper emptied a file before it wrote the content. Vite read the empty file, and its watcher dropped the second change within 50 ms.
 - **Flaky test, fixed by #1822:** `local-remotes.test.ts` failed with an unhandled "Failed to write to output file … deps_temp" error. Runs that started before #1822 was merged can still show it.
