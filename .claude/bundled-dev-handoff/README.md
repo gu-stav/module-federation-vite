@@ -163,7 +163,7 @@ Still open, most useful first. Everything below except 3.6 also applies to `main
 - **Done:** every `federation()` call has its own project root and export conditions (`bindPluginsToScope()`), and `createInstanceState()` replaces 18 hand-written `WeakMap` lookups.
 - **Why not one context object:** state stays next to the code that uses it, and no signature or existing test had to change. Passing a context through every function would have touched most of `src`.
 - **Callbacks outside of hooks:** a callback that Vite or a bundler calls later, such as a dev server middleware, needs `bindContainerScope()` if it looks up packages. Without it, the lookup uses the working directory.
-- **Left:** `localSourcePackages` in `packageUtils.ts` still belongs to the whole process, and an instance still has three ids (`getLocalOwnerKey`, `getRemoteOptionsId` and `getFederationScopeKey`).
+- **Left:** `localSourcePackages` in `packageUtils.ts` still belongs to the whole process, and an instance still has two ids (`getLocalOwnerKey` and `getFederationScopeKey`).
 
 ### 3.2 Move browser code out of template strings
 
