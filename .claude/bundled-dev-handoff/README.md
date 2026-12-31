@@ -41,7 +41,7 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 - **Flaky test:** `ssr-dev-remote-edit.test.ts` can fail under load with "render 1" instead of "render 2". It failed once on `main` (32 test runs) and once with #1823. It has not been seen in CI. The cause may be the one that #1837 fixes, which is not confirmed.
 - **Flaky test, fixed by #1837:** `react-host-refresh-browser.test.ts`. The test helper emptied a file before it wrote the content. Vite read the empty file, and its watcher dropped the second change within 50 ms.
-- **Flaky test:** `local-remotes.test.ts` fails with an unhandled "Failed to write to output file … deps_temp" error on Vite 5, 6 and 8. It was in 3 of the last 14 failed CI runs. A server closes or its folder is deleted while Vite pre-bundles `@module-federation/runtime`. Not reproduced: 480 closes of a plain Vite server and 160 closes of a host with two local remotes had no error. Vitest's guess at the test is unreliable: the test it names on Vite 5 and 6 does not pre-bundle.
+- **Flaky test, fixed by #1822:** `local-remotes.test.ts` failed with an unhandled "Failed to write to output file … deps_temp" error. Runs that started before #1822 was merged can still show it.
 - **One place to select the project:** moving `selectProject()` into the first `config` hook breaks 23 unit tests in `src/__tests__/index.test.ts`, because they run single `config` hooks.
 
 ## 1. What the branch does
