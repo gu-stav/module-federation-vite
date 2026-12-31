@@ -18,17 +18,18 @@ Written 2026-12-29, updated 2026-12-30 after the rebase onto `main`. Describes t
 
 ## Pull requests for `main`
 
-**Open:**
+**Ready for review (2026-12-31):**
 
-- [#1809](https://github.com/module-federation/vite/pull/1809), refactoring. The first commit of this branch. Code generators take one `TargetEnvironment` object.
-- [#1810](https://github.com/module-federation/vite/pull/1810), removes branches that can never run, runs the type check in CI and rejects unreachable code. Not part of this branch. It conflicts with #1809 in one line of `virtualRemoteEntry.ts`.
-- [#1812](https://github.com/module-federation/vite/pull/1812), fixes 2.8. Not part of this branch. It merges cleanly with the other two.
+- [#1813](https://github.com/module-federation/vite/pull/1813), CommonJS dependencies use the shared copy in dev on Vite 8.
+- [#1811](https://github.com/module-federation/vite/pull/1811), support for Rolldown's persistent cache. Approved before its rebase. Changes many hooks that this branch also changes, so expect conflicts.
 
-**Merged:** [#1798](https://github.com/module-federation/vite/pull/1798) and [#1806](https://github.com/module-federation/vite/pull/1806) (integration tests), [#1799](https://github.com/module-federation/vite/pull/1799) (crash while types are generated), [#1800](https://github.com/module-federation/vite/pull/1800) (one plugin per purpose instead of a large `src/index.ts`), [#1801](https://github.com/module-federation/vite/pull/1801) (failed builds stall), [#1802](https://github.com/module-federation/vite/pull/1802) (stale server-rendered output of a remote).
+**Draft:** [#1815](https://github.com/module-federation/vite/pull/1815), integration tests wait for the HMR connection before they edit files.
+
+**Merged:** [#1809](https://github.com/module-federation/vite/pull/1809) (`TargetEnvironment`), [#1810](https://github.com/module-federation/vite/pull/1810) (dead branches, type check in CI), [#1812](https://github.com/module-federation/vite/pull/1812) (ESM-only shares, 2.8), [#1798](https://github.com/module-federation/vite/pull/1798) and [#1806](https://github.com/module-federation/vite/pull/1806) (integration tests), [#1799](https://github.com/module-federation/vite/pull/1799) (crash while types are generated), [#1800](https://github.com/module-federation/vite/pull/1800) (one plugin per purpose instead of a large `src/index.ts`), [#1801](https://github.com/module-federation/vite/pull/1801) (failed builds stall), [#1802](https://github.com/module-federation/vite/pull/1802) (stale server-rendered output of a remote).
 
 ## Next steps
 
-1. **Land #1809 and #1810.** Then rebase this branch: the first commit goes away.
+1. **Rebase this branch onto `main`.** #1809 is merged, so the first commit goes away.
 2. **PR for bundled dev:** the second and third commit together, with a changelog note.
 3. **Independent of the branch:** the bugs in 2.5 and 2.6. The tests are ready for both.
 4. **After that:** the remaining gaps in section 4, then the structural work in section 3.
@@ -118,7 +119,7 @@ These fixes depend on #1809. Shipping the branch is easier than porting them one
 - **Cause:** `getRemoteHmrWsUrl` (`hmr/fullReload.ts:39`) reads the configured port, and `setupRemoteMetadataEndpoint` builds the URL once, before the server listens.
 - **Fix:** build the URL when `/__mf_hmr` is requested, from the address the server listens on. `getLocalFallbackOrigin` also reads the configured port; check it in the same PR.
 
-### 2.8 Shared packages that `require()` cannot resolve. Fix is in #1812.
+### 2.8 Shared packages that `require()` cannot resolve. Fixed by #1812.
 
 - **Symptom:** a package with only an `import` condition or a `module` field blanks the page in dev when it uses CommonJS. If a parent folder has another version, that version is loaded, in builds too.
 - **Cause:** the plugin asked `require.resolve` whether Vite can import a share.
@@ -129,6 +130,10 @@ These fixes depend on #1809. Shipping the branch is easier than porting them one
 - Vite warns that `lib/index.js` uses `__filename`, which the future `configLoader: 'native'` does not support.
 - With Vite 5 to 7, a `runtimePlugins` path such as `./plugin.js` is resolved from the working directory instead of the Vite root. It only matters when Vite is started from another directory.
 - With Vite 7, `local-remotes.test.ts` reported an unhandled esbuild error in 3 of about 95 runs under load with #1800, and in none on `main`. Vite 7 deletes its optimizer folder when a server closes. It did not appear in 150 sequential starts on either build.
+
+### 2.9 `require()` of a shared function returns an object in builds (Vite 8)
+
+`require('kit')()` in a CommonJS dependency fails in builds when `kit` is shared and `module.exports` is a function. `main` does this on purpose since #1143. #1813 fixes it in dev for packages that only have a CommonJS version. For packages with an ESM and a CommonJS version, dev now behaves like the build. Not fixed, no test.
 
 ### Checked and not bugs
 
@@ -246,6 +251,8 @@ None were reported by us. A short search of Vite's issues found nothing matching
 | The dev runtime is one page-wide global, defined only by the script in Vite's HTML                             | Two bundled apps on one page collide, and a remote has no runtime                         | Renamed per remote, and imported in each chunk         |
 | Rolldown calls no hook when a module fails to load                                                             | Plugins that wait for modules hang                                                        | Solved on `main` by #1795 and #1801                    |
 | `@vitejs/plugin-react` 6.0.2 with a `base`: "Could not resolve '/remote/@react-refresh'"                       | The bundle fails, also without this plugin                                                | Fixed in 6.4.0. The example that the tests use has it  |
+
+- **Vite 8, not reported:** `isFilePathESM()` treats ids that start with `\0` as ES module files in dev, but not in builds. The default import of a package compiled from ESM is then the whole `module.exports`. Worked around with a comment in `virtualShared_preBuild.ts` (#1813).
 
 ## 5. Performance
 
