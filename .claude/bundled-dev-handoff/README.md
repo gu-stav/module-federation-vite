@@ -20,14 +20,14 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 - [#1813](https://github.com/module-federation/vite/pull/1813), CommonJS dependencies use the shared copy in dev on Vite 8.
 - [#1811](https://github.com/module-federation/vite/pull/1811), support for Rolldown's persistent cache. Approved. One check is red because of the flaky waterfall that #1819 fixes.
+- [#1818](https://github.com/module-federation/vite/pull/1818), tests for React islands and Vue hot updates. In bundled dev both tests need an opt-out: the first is about builds, and Vue components lose their state on an edit there, also in plain Vite.
+- [#1817](https://github.com/module-federation/vite/pull/1817), on top of #1816: the native scan only reads the imports of components.
+- [#1815](https://github.com/module-federation/vite/pull/1815), integration tests wait for the HMR connection before they edit files.
 
 **Draft:**
 
 - [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Conflicts with #1811 (four source files), #1815 (`helpers/federation.ts`) and #1818 (lockfile).
 - [#1819](https://github.com/module-federation/vite/pull/1819), request waterfalls wait for late requests.
-- [#1818](https://github.com/module-federation/vite/pull/1818), tests for React islands and Vue hot updates. In bundled dev both tests need an opt-out: the first is about builds, and Vue components lose their state on an edit there, also in plain Vite.
-- [#1817](https://github.com/module-federation/vite/pull/1817), on top of #1816: the native scan only reads the imports of components.
-- [#1815](https://github.com/module-federation/vite/pull/1815), integration tests wait for the HMR connection before they edit files.
 
 **Merged:** [#1809](https://github.com/module-federation/vite/pull/1809) (`TargetEnvironment`), [#1810](https://github.com/module-federation/vite/pull/1810) (dead branches, type check in CI), [#1812](https://github.com/module-federation/vite/pull/1812) (ESM-only shares, 2.8), [#1798](https://github.com/module-federation/vite/pull/1798) and [#1806](https://github.com/module-federation/vite/pull/1806) (integration tests), [#1799](https://github.com/module-federation/vite/pull/1799) (crash while types are generated), [#1800](https://github.com/module-federation/vite/pull/1800) (one plugin per purpose instead of a large `src/index.ts`), [#1801](https://github.com/module-federation/vite/pull/1801) (failed builds stall), [#1802](https://github.com/module-federation/vite/pull/1802) (stale server-rendered output of a remote).
 
