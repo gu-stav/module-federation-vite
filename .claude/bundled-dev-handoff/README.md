@@ -244,7 +244,7 @@ Remaining differences from production:
 | Local remotes                   | `experiments.localRemotes` is new on `main` and documented as unsupported with the flag. The configured entries are used                  | Plugin                              |
 | `build.chunkImportMap`          | Vite switches it off in bundled dev                                                                                                       | None needed                         |
 
-Bundled SSR (`environments.ssr.isBundled`, not set by the flag) is fixed by #1840. All 20 combinations of hosts and remotes load one copy of a singleton, and edits arrive in all 12 that I tried. What remains: a statically imported remote is `undefined` in the first render of a bundled server, as in production builds.
+Bundled SSR (`environments.ssr.isBundled`, not set by the flag) is fixed by #1840. All 20 combinations of hosts and remotes load one copy of a singleton, and with #1820 edits arrive in all 12 that I tried. With #1840 alone, edits in a remote with a bundled client do not reach the server of the host. What remains: a statically imported remote is `undefined` in the first render of a bundled server, as in production builds.
 
 Before a PR:
 
