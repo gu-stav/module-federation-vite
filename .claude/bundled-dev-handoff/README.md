@@ -16,9 +16,7 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 
 ## Pull requests for `main`
 
-**Open (2027-01-01).** Both are ready for review and rebased on `main` at `10465261`. They merge cleanly with each other.
-
-- [#1820](https://github.com/module-federation/vite/pull/1820): bundled dev. Unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`.
+**Open:** none. [#1820](https://github.com/module-federation/vite/pull/1820) (bundled dev) was merged on 2027-01-01 as `50b3191d`.
 
 #1830 to #1836 and [#1839](https://github.com/module-federation/vite/pull/1839) (removes the rewriting of CommonJS proxy chunks) come from another session and are merged.
 
@@ -26,9 +24,8 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 
 ## Next steps
 
-1. **Merge #1820.**
-2. **Decide about the late share bug** (below, "Still open").
-3. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
+1. **Decide about the late share bug** (below, "Still open").
+2. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
 
 ## Real frameworks, Vite 8.5 beta and hot updates (2027-01-01)
 
@@ -75,6 +72,7 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 
 - **Flaky unit test:** "warns when a slow moduleParsed hook looks like a failure" in `pluginModuleParseEnd.test.ts` failed once under heavy load and passed in every later run. It depends on a real 700 ms delay.
 - **Run new integration tests on Vite 5-7 before pushing.** CI does, and two new tests of #1820 failed only there. Link the version as `node_modules/vut7` and set `MFE_VITE_PACKAGE=vut7`, because `vitest.config.ts` on the branch imports it by name. Set `TMPDIR` to a path without symlinks: with macOS's default one, three files fail on `main` too.
+- **Rare local failure:** "Port … is already in use" although the tests ask for port 0. Vite 8 looks for a free port, closes it and binds it again, so another process can take it. Seen once, with two suites running at the same time, never in CI.
 - **Flaky test:** `ssr-dev-remote-edit.test.ts` can fail under load with "render 1" instead of "render 2". Only seen on macOS: the watcher reports files that the test has just created as changed, so the remote announces an edit. #1837 doesn't fix this.
 - **Flaky test, fixed by #1837:** `react-host-refresh-browser.test.ts`. The test helper emptied a file before it wrote the content. Vite read the empty file, and its watcher dropped the second change within 50 ms.
 - **Flaky test, fixed by #1822:** `local-remotes.test.ts` failed with an unhandled "Failed to write to output file … deps_temp" error. Runs that started before #1822 was merged can still show it.
