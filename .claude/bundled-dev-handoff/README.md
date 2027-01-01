@@ -23,7 +23,8 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 - [#1843](https://github.com/module-federation/vite/pull/1843): Nuxt and SvelteKit start in dev only after the host is ready. Conflicts with #1820 in `pluginAddEntry.ts`.
 - [#1844](https://github.com/module-federation/vite/pull/1844): `remoteHmr: 'full-reload'` works when the remote runs on another port than configured (2.6).
 - [#1845](https://github.com/module-federation/vite/pull/1845): with `bundleAllCSS`, the remote entry gets a new name when only its CSS changes.
-- [#1846](https://github.com/module-federation/vite/pull/1846), draft: in dev, a lazy route waits for the remotes that it imports statically. Conflicts with #1820 in `pluginRemoteNamedExports.ts` (one argument list).
+- [#1846](https://github.com/module-federation/vite/pull/1846), ready for review: in dev, a lazy route waits for the remotes that it imports statically. Has a browser test and a request waterfall. Conflicts with #1820 in `pluginRemoteNamedExports.ts` (one argument list).
+- [#1847](https://github.com/module-federation/vite/pull/1847), draft, tests only: common app setups in builds and dev (branch `test/app-setups`). Contains the commits of #1846, so rebase it once #1846 is merged.
 - [#1820](https://github.com/module-federation/vite/pull/1820), draft, bundled dev. Built on #1840; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
 
 #1830 to #1836 and [#1839](https://github.com/module-federation/vite/pull/1839) (removes the rewriting of CommonJS proxy chunks) come from another session and are merged.
@@ -33,7 +34,7 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 ## Next steps
 
 1. **Merge #1841, then finish #1820.**
-2. **Merge #1842 to #1846.** Rebase #1820 after #1843 and #1846.
+2. **Merge #1842 to #1846, then #1847.** Rebase #1820 after #1843 and #1846, and #1847 after #1846.
 3. **Decide about the late share bug** (below, "Still open").
 4. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
 
@@ -48,6 +49,14 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
   - `renderBundle` runs when all chunks exist and before their hashes are computed. The plugin edits chunks in `generateBundle`, after hashing, which caused the bug of #1845. Needs Vite 8.5, so the current code has to stay for older versions.
   - `renderBuiltUrl` as a plugin hook lets other plugins rewrite asset URLs. `pluginAddEntry.ts` only reads the config option `experimental.renderBuiltUrl`, so it would miss those. Vite 8.5 exports `renderBuiltUrlForHtml()` for this.
 - **Hot updates:** the socket options of `server.ws` and `server.hmr` are both read correctly. `server.hmr: false` in a remote doesn't switch off an explicit `dev.remoteHmr`.
+
+## Test coverage of #1820 (2027-01-01)
+
+- **Lines:** with the flag on, integration tests run 186 of the 189 lines that #1820 changes. Not run: the `chunkImportMap` warning in `pluginBundledDev.ts`, and two lines in `pluginProxySharedModule_preBuild.ts`.
+- **Ordinary setups run in every mode.** Nine cases that only ran in bundled dev moved to `dev-remote-setups-browser`, `tree-shaken-share-browser`, `host-provides-all-shared` and `share-dependents-browser`, and three duplicates are gone. Tests only for bundled dev cover a mix of bundled and unbundled apps, edits, broken builds, several pages and the number of requests.
+- **Integration tests run about 88.7% of all lines.** The largest blocks they miss are error fallbacks (`collectFromRegex`, temporary files in `ssrEntryLoader.ts`), code for Vite 5 to 7 (`esbuildOptions`, `manualChunks`) and `nativeEntryScan.ts`, which is tested in a child process that coverage doesn't see.
+- **Maybe dead code on `main`, not proven:** the `proxyPreBuildShared:resolve-prebuild` part that handles `PREBUILD_TAG` in `pluginProxySharedModule_preBuild.ts` never ran in the integration tests, with or without the flag.
+- **Not investigated:** the module of a shared singleton can be evaluated up to three times in builds and in bundled dev, although all apps use one instance.
 
 ## Found on 2027-01-01
 
