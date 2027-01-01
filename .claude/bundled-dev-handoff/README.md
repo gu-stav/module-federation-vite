@@ -1,6 +1,6 @@
 # Bundled dev in `@module-federation/vite`: handoff
 
-Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](https://github.com/module-federation/vite/pull/1820), branch `feat/bundled-dev` on the fork `gu-stav/module-federation-vite`, based on `upstream/main` at `1b87bf9e`. **Its description is the current state.** This branch, `feat/bundled-environments`, only keeps these notes and the measuring scripts; sections 1 and 4 describe the older version of the code.
+Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](https://github.com/module-federation/vite/pull/1820), branch `feat/bundled-dev` on the fork `gu-stav/module-federation-vite`, based on #1840. **Its description is the current state.** This branch, `feat/bundled-environments`, only keeps these notes and the measuring scripts; sections 1 and 4 describe the older version of the code.
 
 - **Tested with:** the latest versions only: Vite 8.4.6, `@vitejs/plugin-react` 6.4.0, Node 24.24.0.
 
@@ -16,9 +16,10 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 ## Pull requests for `main`
 
-**Draft (2026-12-31):**
+**Draft (2027-01-01):**
 
-- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Rebased onto `1b87bf9e`; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
+- [#1840](https://github.com/module-federation/vite/pull/1840), servers that Vite bundles in dev (`environments.ssr.isBundled`). Merge it before #1820.
+- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Built on #1840; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
 
 #1830 to #1836 and [#1839](https://github.com/module-federation/vite/pull/1839) (removes the rewriting of CommonJS proxy chunks) come from another session and are merged.
 
@@ -26,9 +27,18 @@ Written 2026-12-29, updated 2026-12-31. The work is now in a draft PR: [#1820](h
 
 ## Next steps
 
-1. **Finish #1820.** It is the only open PR of this work.
-2. **Bug on `main`:** 2.6. The test is ready.
+1. **Merge #1840, then finish #1820.**
+2. **Bugs on `main`:** 2.6, whose test is ready, and the restart bug below.
 3. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
+
+## Found on 2027-01-01
+
+- **Bug on `main`, normal dev, not fixed:** if a host has rendered a production remote and its dev server restarts, the next dynamic import of that remote fails with "Vite module runner has been closed". Remotes on a dev server are fine. Cause: the `ssrEntryLoader` of the old runner stays registered in the process-wide federation instance. `ssr-restart.mjs` shows it.
+- **A bundled server keeps the code of an unbundled one (#1820).** The parse barrier is one object per plugin, and the client and server of a dev server are bundled at the same time. Running both through it broke remotes that bundle their server, and made a host hang that only bundles its server.
+- **Vite bugs, not reported yet**, both for servers that Vite bundles in dev. Gustav has to write the issues.
+  - With lazy compilation off, a statically imported chunk that imports another chunk dynamically fails with "Cannot find module 'b-….js'", because the folder is lost. `node vite-bundled-server.mjs static-chunk` shows it without this plugin; `static-chunk-lazy` works.
+  - A bundled server can't `import()` a `file://` URL outside its bundle. #1840 works around it in `importFile()`.
+- **Opt-outs are in the tests now**, each with a comment that says why. `vitest.config.ts` has no list any more.
 
 ## Found on 2026-12-31
 
@@ -234,11 +244,7 @@ Remaining differences from production:
 | Local remotes                   | `experiments.localRemotes` is new on `main` and documented as unsupported with the flag. The configured entries are used                  | Plugin                              |
 | `build.chunkImportMap`          | Vite switches it off in bundled dev                                                                                                       | None needed                         |
 
-Bundled SSR (`environments.ssr.isBundled`, not set by the flag) has these problems on `main` and on the branch. The first and the last were seen again after the rebase, the second was not checked again:
-
-- **Client and SSR both bundled:** the host loads the browser entry and fails on `/@rolldown/experimental-runtime.mjs`. On `main` this crashes the Node process.
-- **Static import of a remote:** the value is `undefined` in the first render, and sometimes in the second. It is a race with the loading of the remote.
-- **Singletons:** a bundled SSR host can get a second copy of a singleton (`DIFFERENT` in `ssr-matrix.mjs`).
+Bundled SSR (`environments.ssr.isBundled`, not set by the flag) is fixed by #1840. All 20 combinations of hosts and remotes load one copy of a singleton, and edits arrive in all 12 that I tried. What remains: a statically imported remote is `undefined` in the first render of a bundled server, as in production builds.
 
 Before a PR:
 
