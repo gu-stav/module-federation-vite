@@ -96,7 +96,7 @@ The rebase dropped the branch's own split of `src/index.ts`, its fix for stalled
 
 Start reading here:
 
-- `src/utils/bundling.ts`: the whole gating. A plugin spreads one of three objects:
+- `src/virtualModules/targetEnvironment.ts`: the whole gating. A plugin spreads one of three objects:
   - `bundledOnly`: builds, and dev when any environment is bundled.
   - `unbundledDevOnly`: a normal dev server.
   - `bundledDevOnly`: the flag is on.
