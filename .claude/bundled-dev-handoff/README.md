@@ -16,10 +16,11 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 
 ## Pull requests for `main`
 
-**Draft (2027-01-01):**
+**Open (2027-01-01):**
 
-- [#1840](https://github.com/module-federation/vite/pull/1840), servers that Vite bundles in dev (`environments.ssr.isBundled`). Merge it before #1820.
-- [#1820](https://github.com/module-federation/vite/pull/1820), bundled dev. Built on #1840; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
+- [#1840](https://github.com/module-federation/vite/pull/1840), servers that Vite bundles in dev (`environments.ssr.isBundled`). Ready for review, CI passes. Merge it first.
+- [#1841](https://github.com/module-federation/vite/pull/1841), draft: a host keeps rendering production remotes after its dev server restarts. Built on #1840. It makes `importFile()` always use Node, which removes the special case of #1840. It merges cleanly with #1820.
+- [#1820](https://github.com/module-federation/vite/pull/1820), draft, bundled dev. Built on #1840; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
 
 #1830 to #1836 and [#1839](https://github.com/module-federation/vite/pull/1839) (removes the rewriting of CommonJS proxy chunks) come from another session and are merged.
 
@@ -27,17 +28,19 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 
 ## Next steps
 
-1. **Merge #1840, then finish #1820.**
-2. **Bugs on `main`:** 2.6, whose test is ready, and the restart bug below.
+1. **Merge #1840, then #1841, then finish #1820.**
+2. **Bug on `main`:** 2.6, whose test is ready.
 3. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
 
 ## Found on 2027-01-01
 
-- **Bug on `main`, normal dev, not fixed:** if a host has rendered a production remote and its dev server restarts, the next dynamic import of that remote fails with "Vite module runner has been closed". Remotes on a dev server are fine. Cause: the `ssrEntryLoader` of the old runner stays registered in the process-wide federation instance. `ssr-restart.mjs` shows it.
+- **Bug on `main`, normal dev, fixed by #1841:** if a host had rendered a production remote and its dev server restarted, the next dynamic import of that remote failed with "Vite module runner has been closed". Cause: the `ssrEntryLoader` runs inside Vite's module runner, so the remote's saved files and their own `import()` calls belonged to that runner. The federation runtime keeps loaded remotes, and with them the closed runner. Now Node imports these files. `ssr-restart.mjs` shows the bug.
+- **When you compare builds of the plugin, swap the whole `lib/` folder.** The loader always comes from the worktree's own `lib/`, whatever `LIB` says.
+- **CSS files in bundled dev are Vite's job.** Vite plans them: "Emit CSS as real CSS files, with CSS HMR on them" in rolldown/rolldown#10022, and Phase 3 of vitejs/vite discussion 22746. Neither says what plugins should do, so Gustav decided to leave the gap and not work around it.
 - **A bundled server keeps the code of an unbundled one (#1820).** The parse barrier is one object per plugin, and the client and server of a dev server are bundled at the same time. Running both through it broke remotes that bundle their server, and made a host hang that only bundles its server.
-- **Vite bugs, not reported yet**, both for servers that Vite bundles in dev. Gustav has to write the issues.
-  - With lazy compilation off, a statically imported chunk that imports another chunk dynamically fails with "Cannot find module 'b-….js'", because the folder is lost. `node vite-bundled-server.mjs static-chunk` shows it without this plugin; `static-chunk-lazy` works.
-  - A bundled server can't `import()` a `file://` URL outside its bundle. #1840 works around it in `importFile()`.
+- **Two Vite problems with servers that Vite bundles in dev.** Vite doesn't accept issues written by an LLM, so Gustav has to write them.
+  - **Nested dynamic import, a bug, not reported yet.** With lazy compilation off, a chunk that is imported statically and imports another chunk dynamically fails with "Cannot find module 'page-….js'". Cause: `dynamicRequest` in Vite's `module-runner/runner.ts` resolves against `url`, which is only the specifier (`./router-….js`) for such a chunk. Using `mod.url` fixes it. Reproduction: https://github.com/gu-stav/vite-bundled-ssr-nested-import.
+  - **Files outside the bundle, probably a known limit.** `import()` of a `file://` URL fails with "was not bundled". Vite's design notes list a similar limit, and the draft vitejs/vite#23323 (native module runner) should lift it. `importFile()` works around it. Reproduction: https://github.com/gu-stav/vite-bundled-ssr-external-file.
 - **Opt-outs are in the tests now**, each with a comment that says why. `vitest.config.ts` has no list any more.
 
 ## Found on 2026-12-31
