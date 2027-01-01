@@ -19,7 +19,7 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 **Open (2027-01-01):**
 
 - [#1840](https://github.com/module-federation/vite/pull/1840), servers that Vite bundles in dev (`environments.ssr.isBundled`). Ready for review, CI passes. Merge it first.
-- [#1841](https://github.com/module-federation/vite/pull/1841), draft: a host keeps rendering production remotes after its dev server restarts. Built on #1840. It makes `importFile()` always use Node, which removes the special case of #1840. It merges cleanly with #1820.
+- [#1841](https://github.com/module-federation/vite/pull/1841), ready for review, CI passes: a host keeps rendering production remotes after its dev server restarts. Built on #1840. It makes `importFile()` always use Node, which removes the special case of #1840. It merges cleanly with #1820.
 - [#1820](https://github.com/module-federation/vite/pull/1820), draft, bundled dev. Built on #1840; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
 
 #1830 to #1836 and [#1839](https://github.com/module-federation/vite/pull/1839) (removes the rewriting of CommonJS proxy chunks) come from another session and are merged.
@@ -38,8 +38,8 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 - **When you compare builds of the plugin, swap the whole `lib/` folder.** The loader always comes from the worktree's own `lib/`, whatever `LIB` says.
 - **CSS files in bundled dev are Vite's job.** Vite plans them: "Emit CSS as real CSS files, with CSS HMR on them" in rolldown/rolldown#10022, and Phase 3 of vitejs/vite discussion 22746. Neither says what plugins should do, so Gustav decided to leave the gap and not work around it.
 - **A bundled server keeps the code of an unbundled one (#1820).** The parse barrier is one object per plugin, and the client and server of a dev server are bundled at the same time. Running both through it broke remotes that bundle their server, and made a host hang that only bundles its server.
-- **Two Vite problems with servers that Vite bundles in dev.** Vite doesn't accept issues written by an LLM, so Gustav has to write them.
-  - **Nested dynamic import, a bug, not reported yet.** With lazy compilation off, a chunk that is imported statically and imports another chunk dynamically fails with "Cannot find module 'page-….js'". Cause: `dynamicRequest` in Vite's `module-runner/runner.ts` resolves against `url`, which is only the specifier (`./router-….js`) for such a chunk. Using `mod.url` fixes it. Reproduction: https://github.com/gu-stav/vite-bundled-ssr-nested-import.
+- **Two Vite problems with servers that Vite bundles in dev.** The second one doesn't block this plugin, because `importFile()` works around it.
+  - **Nested dynamic import, a bug, reported as vitejs/vite#24679.** With lazy compilation off, a chunk that is imported statically and imports another chunk dynamically fails with "Cannot find module 'page-….js'". Cause: `dynamicRequest` in Vite's `module-runner/runner.ts` resolves against `url`, which is only the specifier (`./router-….js`) for such a chunk. Using `mod.url` fixes it. Reproduction: https://github.com/gu-stav/vite-bundled-ssr-nested-import.
   - **Files outside the bundle, probably a known limit.** `import()` of a `file://` URL fails with "was not bundled". Vite's design notes list a similar limit, and the draft vitejs/vite#23323 (native module runner) should lift it. `importFile()` works around it. Reproduction: https://github.com/gu-stav/vite-bundled-ssr-external-file.
 - **Opt-outs are in the tests now**, each with a comment that says why. `vitest.config.ts` has no list any more.
 
