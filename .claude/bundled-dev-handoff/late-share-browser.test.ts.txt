@@ -1,0 +1,39 @@
+import { expect, it } from 'vitest';
+import { createFederationTest } from './helpers/federation';
+import { pkg, type Files } from './helpers/workspace';
+
+const files: Files = pkg(
+  'kit',
+  { version: '1.0.0', type: 'module', exports: { './*': './*.js' } },
+  { 'text.js': 'export const defineText = (text) => text;' }
+);
+
+it('opens a lazy route in dev that is the first to use a shared subpath', async () => {
+  const { devApp, open } = await createFederationTest();
+  const shared = { 'kit/': { singleton: true } };
+  const remote = await devApp({
+    files: { ...files, 'main.js': '', 'widget.js': `export default 'remote';` },
+    federation: { name: 'remote', exposes: { './widget': './widget.js' }, shared },
+  });
+  const host = await devApp({
+    files: {
+      ...files,
+      'main.js': `const routes = { './routes/about.js': () => import(/* @vite-ignore */ '/' + 'routes/about.js') };
+        document.body.innerHTML = '<button>About</button><p></p>';
+        document.querySelector('button').onclick = async () => {
+          const { default: text } = await routes['./routes/about.js']();
+          document.querySelector('p').textContent = text;
+        };`,
+      'routes/about.js': `import { defineText } from 'kit/text';
+        export default defineText('about');`,
+    },
+    federation: { name: 'host', shared },
+    remotes: { remote },
+  });
+
+  const { page, pageErrors } = await open(host);
+  await page.click('button');
+
+  await expect.poll(() => page.innerText('p'), { timeout: 15_000 }).toBe('about');
+  expect(pageErrors).toEqual([]);
+}, 30_000);

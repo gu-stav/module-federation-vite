@@ -19,6 +19,11 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 **Open (2027-01-01):**
 
 - [#1841](https://github.com/module-federation/vite/pull/1841), ready for review, CI passes: a host keeps rendering production remotes after its dev server restarts. It makes `importFile()` always use Node, which removes the special case of #1840. It merges cleanly with #1820.
+- [#1842](https://github.com/module-federation/vite/pull/1842): in dev, a shared singleton that a framework resolves itself (Nuxt with `vue`) imported its own wrapper on the server.
+- [#1843](https://github.com/module-federation/vite/pull/1843): Nuxt and SvelteKit start in dev only after the host is ready. Conflicts with #1820 in `pluginAddEntry.ts`.
+- [#1844](https://github.com/module-federation/vite/pull/1844): `remoteHmr: 'full-reload'` works when the remote runs on another port than configured (2.6).
+- [#1845](https://github.com/module-federation/vite/pull/1845): with `bundleAllCSS`, the remote entry gets a new name when only its CSS changes.
+- [#1846](https://github.com/module-federation/vite/pull/1846), draft: in dev, a lazy route waits for the remotes that it imports statically. Conflicts with #1820 in `pluginRemoteNamedExports.ts` (one argument list).
 - [#1820](https://github.com/module-federation/vite/pull/1820), draft, bundled dev. Built on #1840; unit, integration, bundled dev and e2e tests pass, and output without the flag is identical to `main`. Its title check fails until the `WIP:` prefix is removed.
 
 #1830 to #1836 and [#1839](https://github.com/module-federation/vite/pull/1839) (removes the rewriting of CommonJS proxy chunks) come from another session and are merged.
@@ -28,8 +33,21 @@ Written 2026-12-29, updated 2027-01-01. The work is now in a draft PR: [#1820](h
 ## Next steps
 
 1. **Merge #1841, then finish #1820.**
-2. **Bug on `main`:** 2.6, whose test is ready.
-3. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
+2. **Merge #1842 to #1846.** Rebase #1820 after #1843 and #1846.
+3. **Decide about the late share bug** (below, "Still open").
+4. **After that:** the remaining gaps in the description of #1820, then the structural work in section 3, starting with 3.2 or 3.3.
+
+## Real frameworks, Vite 8.5 beta and hot updates (2027-01-01)
+
+- **Frameworks in normal dev,** tried with SvelteKit 3.7.1 and Nuxt 4.7.1, each with a real remote. With #1842, #1843 and #1846, components of a remote render on the server and are interactive in the browser, imported statically or with `import()`.
+- **Frameworks with the flag:** neither works with `experimental.bundledDev` yet, also without this plugin.
+- **Still open, late share bug on `main`:** in dev, a shared singleton is empty while its consumer evaluates, if the page first needs it after the host has started and the dev server didn't know it before. In SvelteKit with `svelte/` shared, the first page load after a server start fails with `$.state is not a function`; a reload fixes it. Listing `svelte/internal/client` explicitly doesn't help. Cause: the wrapper loads the local copy in the background (`__mfTrackPendingShareLoad`), and nothing waits for it after the start. Awaiting it in the wrapper fixes SvelteKit, but it needs top-level `await`, which `main` removed on purpose because of deadlocks (#638), and four unit tests forbid it. Alternative to try: let the server generate the wrapper with a static local fallback (`serveLocalFallback`) when the share map was already served without that share. `late-share-browser.test.ts.txt` is a failing test.
+- **The official Nuxt module** (`@module-federation/nuxt` 0.2.0) adds this plugin after Nuxt's own `vue` resolver, so each page logs `Failed to bridge external shared module "vue"`. The fix belongs there: `addVitePlugin(…, { prepend: true })`.
+- **Local remotes in bundled dev** are feasible: bundle the host, keep the local remotes unbundled. The local branch `wip/bundled-local-remotes` (not pushed) passed 15 of 22 tests. Make it a PR of its own after #1820.
+- **Vite 8.5.0-beta.0:** all tests pass, but it closes none of the gaps of #1820. New hooks that could help:
+  - `renderBundle` runs when all chunks exist and before their hashes are computed. The plugin edits chunks in `generateBundle`, after hashing, which caused the bug of #1845. Needs Vite 8.5, so the current code has to stay for older versions.
+  - `renderBuiltUrl` as a plugin hook lets other plugins rewrite asset URLs. `pluginAddEntry.ts` only reads the config option `experimental.renderBuiltUrl`, so it would miss those. Vite 8.5 exports `renderBuiltUrlForHtml()` for this.
+- **Hot updates:** the socket options of `server.ws` and `server.hmr` are both read correctly. `server.hmr: false` in a remote doesn't switch off an explicit `dev.remoteHmr`.
 
 ## Found on 2027-01-01
 
@@ -136,7 +154,7 @@ These fixes depend on #1809. Shipping the branch is easier than porting them one
 - **Cause:** the project root and the export conditions belong to the whole process. The `config` hook sets them, so the last build wins.
 - **Fix:** `src/utils/containerScope.ts` (#1793) already keeps both apart for local remotes, but every other instance shares one `processScope`. Give each federation instance its own scope, see 3.1.
 
-### 2.6 `remoteHmr: 'full-reload'` stops working when the port of the remote is taken
+### 2.6 `remoteHmr: 'full-reload'` stops working when the port of the remote is taken. Fixed by #1844.
 
 - **Symptom:** Vite starts the remote on the next free port. Edits to the remote then never reload the host. The host logs `Remote HMR socket error`.
 - **Reproduce:** `remote-hmr-taken-port.test.ts` in `known-bug-tests.patch`. It still fails.
