@@ -49,7 +49,7 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
     expect(remoteEntrySource).toMatch(/\bget\b/);
 
     const errorResponses: string[] = [];
-    const { pageErrors, waitFor } = await open(host, (page) =>
+    const { page, pageErrors, waitFor } = await open(host, (page) =>
       page.on('response', (response) => {
         if (response.status() >= 400) errorResponses.push(`${response.status()} ${response.url()}`);
       })
@@ -58,6 +58,8 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
     expect(pageErrors).toEqual([]);
     expect(errorResponses).toEqual([]);
 
+    let reloads = 0;
+    page.on('domcontentloaded', () => reloads++);
     await remote.writeFiles({
       'src/App.js': `
         document.body.dataset.remoteExpose = 'remote-expose-updated';
@@ -65,6 +67,8 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
       `,
     });
     await waitFor(() => document.body.dataset.remoteExpose === 'remote-expose-updated');
+    await page.waitForTimeout(1000);
+    expect(reloads).toBe(1);
   }, 60_000);
 
   it('serves a bundledDev remote expose graph in a few requests', async () => {

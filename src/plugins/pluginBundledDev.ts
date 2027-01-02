@@ -32,12 +32,16 @@ import { getManifestFileNames } from './pluginMFManifest';
 
 export const BUNDLED_DEV_CLIENT = 'bundledDevClient.mjs';
 const ROLLDOWN_RUNTIME_GLOBAL = '__rolldown_runtime__';
+const GENERATION_META_NAME = 'vite-bundled-dev-generation';
 
 interface BundledDev {
   lastBuildError: Error | null;
+  outputGeneration?: number;
   waitForInitialBuildFinish(): Promise<void>;
   prepareOutputForPageLoad(): Promise<unknown>;
 }
+
+type Response = { end: (...args: any[]) => unknown };
 
 export function getBundledDev(
   server: Pick<DevServer, 'environments'>,
@@ -54,22 +58,29 @@ export function getBundledDev(
  * remote's modules, hot contexts and HMR factories would collide with the
  * host's. Give each remote its own same-length global (sourcemaps stay valid)
  * in every chunk and HMR patch it serves.
+ *
+ * Vite's client also reads the generation of its output from a meta tag of the page, which belongs
+ * to the host. Rename that tag as well: the remote's entry sets the generation instead.
  */
-function renameBundledDevRuntime(
-  req: { url?: string },
-  res: { end: (...args: any[]) => unknown },
-  remoteName: string
-) {
-  if (!req.url || !/\.m?js$/.test(stripQueryAndHash(req.url))) return;
+function renameBundledDevRuntime(req: { url?: string }, res: Response, remoteName: string) {
   const hash = sha256(remoteName);
   const runtimeGlobal = `__mf_rt_${hash.slice(0, ROLLDOWN_RUNTIME_GLOBAL.length - 10)}__`;
+  if (/\.m?js$/.test(stripQueryAndHash(req.url ?? ''))) {
+    rewriteResponse(res, ROLLDOWN_RUNTIME_GLOBAL, (code) =>
+      code.replace(/\b__rolldown_runtime__\b/g, runtimeGlobal)
+    );
+  }
+  rewriteResponse(res, GENERATION_META_NAME, (code) =>
+    code.replaceAll(GENERATION_META_NAME, `${GENERATION_META_NAME}-${hash}`)
+  );
+}
+
+function rewriteResponse(res: Response, search: string, rewrite: (code: string) => string) {
   const end = res.end;
   res.end = function (this: unknown, chunk?: unknown, ...args: unknown[]) {
     if (typeof chunk === 'string' || chunk instanceof Uint8Array) {
-      const code = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
-      if (code.includes(ROLLDOWN_RUNTIME_GLOBAL)) {
-        chunk = code.replace(/\b__rolldown_runtime__\b/g, runtimeGlobal);
-      }
+      const content = Buffer.from(chunk as string);
+      if (content.includes(search)) chunk = rewrite(content.toString());
     }
     return end.call(this, chunk, ...args);
   };
@@ -194,8 +205,20 @@ function pluginRemote(options: NormalizedModuleFederationOptions): VitePlugin {
         // Vite bug workaround: bundled dev only refreshes stale output for HTML requests, and
         // answers a request for a missing file with the HTML fallback and status 200. A host
         // requests these files directly, so it would keep old code or parse HTML as JavaScript.
-        getFreshOutput(server).then(({ lastBuildError }) => {
-          if (!lastBuildError) return next();
+        getFreshOutput(server).then((bundledDev) => {
+          const { lastBuildError } = bundledDev;
+          if (!lastBuildError) {
+            if (!isPublicFile) {
+              delete req.headers['if-none-match'];
+              rewriteResponse(
+                res,
+                ROLLDOWN_RUNTIME_GLOBAL,
+                (code) =>
+                  `${code}\nglobalThis.${ROLLDOWN_RUNTIME_GLOBAL}?.setOutputGeneration(${bundledDev.outputGeneration});`
+              );
+            }
+            return next();
+          }
           res.statusCode = 500;
           res.end(
             createModuleFederationError(
